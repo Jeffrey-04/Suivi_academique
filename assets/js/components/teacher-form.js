@@ -15,7 +15,7 @@ export async function openTeacherForm(teacher = null) {
         ${inputField({ label: 'Nom', name: 'lastName', value: teacher?.lastName, required: true })}
         ${selectField({ label: 'Grade', name: 'grade', value: teacher?.grade ?? '', required: true, options: TEACHER_GRADES.map((g) => ({ value: g, label: g })) })}
         ${inputField({ label: 'Volume horaire dû (h / semestre)', name: 'contractHours', type: 'number', value: teacher?.contractHours ?? '', required: true, attrs: 'min="0" max="500" step="1" inputmode="numeric"' })}
-        ${inputField({ label: 'Adresse e-mail', name: 'email', type: 'email', value: teacher?.email, required: true, placeholder: 'prenom.nom@dept-info.demo' })}
+        ${inputField({ label: 'Adresse e-mail (facultatif)', name: 'email', type: 'email', value: teacher?.email ?? '', placeholder: 'prenom.nom@exemple.cm' })}
         ${inputField({ label: 'Téléphone', name: 'phone', type: 'tel', value: teacher?.phone, placeholder: '+237 6XX XX XX XX' })}
       </div>
       <p class="stat-hint mt-3 mb-0">Le volume horaire dû sert de référence au calcul des heures supplémentaires. L'enseignant n'a pas de compte : ses séances et ses notes sont gérées par le chef de département.</p>`;

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -19,7 +20,7 @@ class GradeController
         Auth::requireRole('chef');
         $db = Database::getConnection();
 
-        $sql = 'SELECT id, student_id AS studentId, subject_id AS subjectId, type, value, status,
+        $sql = 'SELECT id, student_id AS studentId, subject_id AS subjectId, type, academic_year AS academicYear, value, status,
                        entered_by AS enteredBy, entered_at AS enteredAt, validated_by AS validatedBy, validated_at AS validatedAt
                 FROM grades WHERE 1=1';
         $bindings = [];
@@ -102,7 +103,7 @@ class GradeController
         // Étudiants de la classe
         $stuStmt = $db->prepare('
             SELECT id, matricule, first_name AS firstName, last_name AS lastName, birth_date AS birthDate, birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo
-            FROM students WHERE level_id = ?
+            FROM students WHERE level_id = ? AND active = 1
             ORDER BY last_name ASC, first_name ASC
         ');
         $stuStmt->execute([$sub['levelId']]);
@@ -110,7 +111,7 @@ class GradeController
 
         // Notes de cette matière
         $grdStmt = $db->prepare('
-            SELECT id, student_id AS studentId, subject_id AS subjectId, type, value, status, entered_by AS enteredBy, entered_at AS enteredAt, validated_by AS validatedBy, validated_at AS validatedAt
+            SELECT id, student_id AS studentId, subject_id AS subjectId, type, academic_year AS academicYear, value, status, entered_by AS enteredBy, entered_at AS enteredAt, validated_by AS validatedBy, validated_at AS validatedAt
             FROM grades WHERE subject_id = ?
         ');
         $grdStmt->execute([$subjectId]);
@@ -176,7 +177,7 @@ class GradeController
     public function saveDrafts(array $params, array $body): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $subjectId = $params['id'];
         $type = $params['type'];
@@ -194,7 +195,7 @@ class GradeController
         }
 
         // Récupérer les étudiants de la classe
-        $stuStmt = $db->prepare('SELECT id FROM students WHERE level_id = ?');
+        $stuStmt = $db->prepare('SELECT id FROM students WHERE level_id = ? AND active = 1');
         $stuStmt->execute([$subject['level_id']]);
         $classStudentIds = array_flip($stuStmt->fetchAll(PDO::FETCH_COLUMN));
 
@@ -302,10 +303,10 @@ class GradeController
                 } else {
                     $newId = self::generateId('grd', $db, 'grades');
                     $insStmt = $db->prepare('
-                        INSERT INTO grades (id, student_id, subject_id, type, value, status, entered_by, entered_at, validated_by, validated_at)
-                        VALUES (?, ?, ?, ?, ?, "brouillon", ?, ?, NULL, NULL)
+                        INSERT INTO grades (id, student_id, subject_id, type, academic_year, value, status, entered_by, entered_at, validated_by, validated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, "brouillon", ?, ?, NULL, NULL)
                     ');
-                    $insStmt->execute([$newId, $p['studentId'], $subjectId, $type, $p['value'], $user['id'], $todayStr]);
+                    $insStmt->execute([$newId, $p['studentId'], $subjectId, $type, $config['academic_year'], $p['value'], $user['id'], $todayStr]);
                     $saved++;
                 }
             }
@@ -321,7 +322,7 @@ class GradeController
     public function validateGrades(array $params): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $subjectId = $params['id'];
         $type = $params['type'];
@@ -363,7 +364,7 @@ class GradeController
         $db = Database::getConnection();
 
         $stmt = $db->prepare('
-            SELECT g.id, g.student_id AS studentId, g.subject_id AS subjectId, g.type, g.value, g.status,
+            SELECT g.id, g.student_id AS studentId, g.subject_id AS subjectId, g.type, g.academic_year AS academicYear, g.value, g.status,
                    g.entered_by AS enteredBy, g.entered_at AS enteredAt, g.validated_by AS validatedBy, g.validated_at AS validatedAt,
                    s.id AS s_id, s.code AS s_code, s.name AS s_name, s.coefficient AS s_coef, s.planned_hours AS s_hours,
                    s.level_id AS s_level_id, s.semester AS s_semester, s.teacher_id AS s_teacher_id, s.unit_id AS s_unit_id,
@@ -399,6 +400,7 @@ class GradeController
                 'studentId'   => $r['studentId'],
                 'subjectId'   => $r['subjectId'],
                 'type'        => $r['type'],
+                'academicYear' => $r['academicYear'],
                 'value'       => (float)$r['value'],
                 'status'      => $r['status'],
                 'enteredBy'   => $r['enteredBy'],
@@ -422,5 +424,71 @@ class GradeController
 
         Response::json($history);
     }
-}
 
+    /**
+     * Rouvre une note validée (faute de saisie…) : elle repasse en brouillon, sort des moyennes et peut être corrigée ;
+     * le motif est obligatoire et la réouverture est inscrite au journal (contrôle). Les bulletins concernés deviennent
+     * « à régénérer ».
+     */
+    public function reopen(array $params, array $body): void
+    {
+        $user = Auth::requireRole('chef');
+        $config = Academic::config();
+        $db = Database::getConnection();
+
+        $st = $db->prepare('SELECT * FROM grades WHERE id = ?');
+        $st->execute([$params['id']]);
+        $grade = $st->fetch();
+        if (!$grade) {
+            Response::validationError('Note introuvable.');
+        }
+        if ($grade['status'] !== 'validee') {
+            Response::validationError("Cette note n'est pas validée : elle reste modifiable.");
+        }
+        $reason = trim((string)($body['reason'] ?? ''));
+        if (mb_strlen($reason) < 5 || mb_strlen($reason) > 200) {
+            Response::validationError('Veuillez corriger les champs signalés.', ['reason' => 'Indiquez le motif de la réouverture (5 à 200 caractères).']);
+        }
+
+        $now = Academic::today($config) . ' ' . date('H:i:s');
+        $db->beginTransaction();
+        try {
+            $db->prepare('UPDATE grades SET status = "brouillon", validated_by = NULL, validated_at = NULL WHERE id = ?')->execute([$grade['id']]);
+            $db->prepare('
+                INSERT INTO grade_reopenings (grade_id, academic_year, student_id, subject_id, type, value, reason, reopened_by, reopened_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ')->execute([$grade['id'], $grade['academic_year'], $grade['student_id'], $grade['subject_id'], $grade['type'], $grade['value'], $reason, $user['id'], $now]);
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            Response::serverError($e, 'La réouverture de la note a échoué');
+        }
+
+        Response::json([
+            'id' => $grade['id'], 'studentId' => $grade['student_id'], 'subjectId' => $grade['subject_id'], 'type' => $grade['type'],
+            'academicYear' => $grade['academic_year'],
+            'value' => (float)$grade['value'], 'status' => 'brouillon', 'enteredBy' => $grade['entered_by'], 'enteredAt' => $grade['entered_at'],
+            'validatedBy' => null, 'validatedAt' => null,
+        ]);
+    }
+
+    /** Journal des réouvertures (filtre facultatif par matière), du plus récent au plus ancien. */
+    public function reopenings(array $params, array $body, array $query): void
+    {
+        Auth::requireRole('chef');
+        $db = Database::getConnection();
+        $sql = 'SELECT grade_id AS gradeId, academic_year AS academicYear, student_id AS studentId, subject_id AS subjectId, type, value, reason, reopened_at AS reopenedAt FROM grade_reopenings WHERE 1=1';
+        $bind = [];
+        if (!empty($query['subjectId'])) {
+            $sql .= ' AND subject_id = ?';
+            $bind[] = $query['subjectId'];
+        }
+        $st = $db->prepare($sql . ' ORDER BY reopened_at DESC, id DESC');
+        $st->execute($bind);
+        Response::json(array_map(function ($r) {
+            $r['value'] = (float)$r['value'];
+            $r['reopenedAt'] = str_replace(' ', 'T', $r['reopenedAt']);
+            return $r;
+        }, $st->fetchAll()));
+    }
+}

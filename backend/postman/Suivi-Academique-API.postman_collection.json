@@ -161,6 +161,358 @@
       ]
     },
     {
+      "name": "Structure pédagogique",
+      "item": [
+        {
+          "name": "GET /structure",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/structure"
+            }
+          }
+        },
+        {
+          "name": "POST /filieres",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/filieres"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"GL\",\n  \"name\": \"Génie Logiciel\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /filieres/fil-001",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/filieres/fil-001"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"GL\",\n  \"name\": \"Génie Logiciel\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /filieres/fil-004",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/filieres/fil-004"
+            }
+          }
+        },
+        {
+          "name": "POST /levels",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/levels"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filiereId\": \"fil-001\",\n  \"name\": \"L1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /levels/lvl-001",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/levels/lvl-001"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filiereId\": \"fil-001\",\n  \"name\": \"L2\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /levels/lvl-010",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/levels/lvl-010"
+            }
+          }
+        },
+        {
+          "name": "POST /units",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/units"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"UE1GL1\",\n  \"name\": \"Algorithmique et programmation\",\n  \"type\": \"UEF\",\n  \"levelId\": \"lvl-001\",\n  \"semester\": \"S1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /units/ue-001",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/units/ue-001"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"UE1GL1\",\n  \"name\": \"Algorithmique et programmation\",\n  \"type\": \"UEF\",\n  \"levelId\": \"lvl-001\",\n  \"semester\": \"S1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /units/ue-019",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/units/ue-019"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Paramètres et années universitaires",
+      "item": [
+        {
+          "name": "GET /settings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings"
+            }
+          }
+        },
+        {
+          "name": "PUT /settings/identity",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings/identity"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"department\": \"Département Informatique\",\n  \"universityFr\": \"Université de démonstration\",\n  \"universityEn\": \"Demonstration University\",\n  \"facultyFr\": \"Faculté des sciences\",\n  \"facultyEn\": \"Faculty of Science\",\n  \"domainFr\": \"Sciences et technologies\",\n  \"domainEn\": \"Science and Technology\",\n  \"deanTitleFr\": \"Le Doyen\",\n  \"deanTitleEn\": \"The Dean\",\n  \"deanName\": \"Pr. Exemple\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /academic-years/2026-2027",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/academic-years/2026-2027"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"s1Start\": \"2026-09-14\",\n  \"s1End\": \"2027-01-31\",\n  \"s2Start\": \"2027-02-01\",\n  \"s2End\": \"2027-07-31\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /academic-years/rollover",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/academic-years/rollover"
+            }
+          }
+        },
+        {
+          "name": "POST /academic-years/rollover",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/academic-years/rollover"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"s1Start\": \"2027-09-13\",\n  \"s1End\": \"2028-01-31\",\n  \"s2Start\": \"2028-02-01\",\n  \"s2End\": \"2028-07-31\",\n  \"copyTimetable\": true,\n  \"decisions\": [\n    {\n      \"studentId\": \"stu-001\",\n      \"action\": \"promote\",\n      \"levelId\": \"lvl-002\"\n    },\n    {\n      \"studentId\": \"stu-002\",\n      \"action\": \"repeat\"\n    },\n    {\n      \"studentId\": \"stu-003\",\n      \"action\": \"leave\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /archives",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/archives"
+            }
+          }
+        },
+        {
+          "name": "GET /archives/2026-2027/bulletins?semester=S1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/archives/2026-2027/bulletins?semester=S1"
+            }
+          }
+        },
+        {
+          "name": "GET /archives/2026-2027/bulletins/bul-001",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/archives/2026-2027/bulletins/bul-001"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Étudiants",
       "item": [
         {
@@ -709,6 +1061,44 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/subjects/{{id}}/usage"
+            }
+          }
+        },
+        {
+          "name": "POST /grades/grd-001/reopen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/grades/grd-001/reopen"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Erreur de saisie signalée par le jury\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /grades/reopenings?subjectId=sub-001",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/grades/reopenings?subjectId=sub-001"
             }
           }
         }

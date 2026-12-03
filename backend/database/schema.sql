@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS `teachers` (
   `first_name` VARCHAR(80) NOT NULL,
   `last_name` VARCHAR(80) NOT NULL,
   `grade` VARCHAR(60) NOT NULL,
-  `email` VARCHAR(190) NOT NULL,
+  `email` VARCHAR(190) DEFAULT NULL,      -- facultatif (unique s'il est renseigné)
   `phone` VARCHAR(30) DEFAULT NULL,
   `contract_hours` SMALLINT NOT NULL DEFAULT 0,
   `photo` MEDIUMTEXT DEFAULT NULL,
@@ -59,11 +59,12 @@ CREATE TABLE IF NOT EXISTS `students` (
   `last_name` VARCHAR(80) NOT NULL,
   `birth_date` DATE NOT NULL,
   `birth_place` VARCHAR(80) DEFAULT NULL,
-  `email` VARCHAR(190) NOT NULL,
+  `email` VARCHAR(190) DEFAULT NULL,      -- facultatif (unique s'il est renseigné)
   `phone` VARCHAR(30) DEFAULT NULL,
   `filiere_id` VARCHAR(20) NOT NULL,
   `level_id` VARCHAR(20) NOT NULL,
   `photo` MEDIUMTEXT DEFAULT NULL,
+  `active` TINYINT(1) NOT NULL DEFAULT 1, -- 0 : a quitté le département (données conservées pour l'historique)
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_students_matricule` (`matricule`),
   UNIQUE KEY `uq_students_email` (`email`),
@@ -117,6 +118,7 @@ CREATE TABLE IF NOT EXISTS `grades` (
   `student_id` VARCHAR(20) NOT NULL,
   `subject_id` VARCHAR(20) NOT NULL,
   `type` ENUM('CC','EXAMEN','RATTRAPAGE') NOT NULL,
+  `academic_year` VARCHAR(9) NOT NULL,    -- la table ne contient que l'année active ; les années closes sont dans grades_archive
   `value` DECIMAL(4,2) NOT NULL,
   `status` ENUM('brouillon','validee') NOT NULL DEFAULT 'brouillon',
   `entered_by` VARCHAR(30) NOT NULL,
@@ -252,5 +254,67 @@ CREATE TABLE IF NOT EXISTS `timetable_exceptions` (
   CONSTRAINT `fk_exceptions_slot` FOREIGN KEY (`slot_id`) REFERENCES `timetable_slots` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-SET FOREIGN_KEY_CHECKS = 1;
+-- 17. Années universitaires et dates des semestres. L'année ACTIVE est la plus récente ;
+-- le semestre en cours se déduit de la date du jour (S2 à partir de s2_start).
+CREATE TABLE IF NOT EXISTS `academic_years` (
+  `id` VARCHAR(9) NOT NULL,              -- « 2026-2027 »
+  `s1_start` DATE NOT NULL,
+  `s1_end` DATE NOT NULL,
+  `s2_start` DATE NOT NULL,
+  `s2_end` DATE NOT NULL,
+  `created_at` DATE NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 18. Paramètres modifiables par le chef (identité de l'établissement, nom du département) : valeurs JSON
+CREATE TABLE IF NOT EXISTS `app_settings` (
+  `name` VARCHAR(40) NOT NULL,
+  `value` TEXT NOT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. Notes des années closes (déplacées lors du passage à l'année suivante)
+CREATE TABLE IF NOT EXISTS `grades_archive` (
+  `id` VARCHAR(20) NOT NULL,
+  `academic_year` VARCHAR(9) NOT NULL,
+  `student_id` VARCHAR(20) NOT NULL,
+  `subject_id` VARCHAR(20) NOT NULL,
+  `level_id` VARCHAR(20) DEFAULT NULL,   -- classe de l'étudiant cette année-là
+  `type` ENUM('CC','EXAMEN','RATTRAPAGE') NOT NULL,
+  `value` DECIMAL(4,2) NOT NULL,
+  `status` ENUM('brouillon','validee') NOT NULL,
+  `entered_at` DATE NOT NULL,
+  `validated_at` DATE DEFAULT NULL,
+  PRIMARY KEY (`id`, `academic_year`),
+  KEY `idx_grades_archive_year` (`academic_year`, `student_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 20. Bulletins des années closes (instantanés tels que générés, avec la classe de l'étudiant cette année-là)
+CREATE TABLE IF NOT EXISTS `bulletins_archive` (
+  `id` VARCHAR(20) NOT NULL,
+  `academic_year` VARCHAR(9) NOT NULL,
+  `student_id` VARCHAR(20) NOT NULL,
+  `level_id` VARCHAR(20) DEFAULT NULL,
+  `semester` ENUM('S1','S2') NOT NULL,
+  `data` LONGTEXT NOT NULL,              -- l'enregistrement complet du bulletin (JSON)
+  PRIMARY KEY (`id`, `academic_year`),
+  KEY `idx_bulletins_archive_year` (`academic_year`, `semester`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 21. Journal des notes validées rouvertes par le chef (contrôle : valeur, motif, date)
+CREATE TABLE IF NOT EXISTS `grade_reopenings` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `grade_id` VARCHAR(20) NOT NULL,
+  `academic_year` VARCHAR(9) NOT NULL,
+  `student_id` VARCHAR(20) NOT NULL,
+  `subject_id` VARCHAR(20) NOT NULL,
+  `type` ENUM('CC','EXAMEN','RATTRAPAGE') NOT NULL,
+  `value` DECIMAL(4,2) NOT NULL,
+  `reason` VARCHAR(200) NOT NULL,
+  `reopened_by` VARCHAR(30) NOT NULL,
+  `reopened_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_reopenings_subject` (`subject_id`, `reopened_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;

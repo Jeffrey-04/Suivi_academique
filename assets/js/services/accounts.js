@@ -13,6 +13,7 @@ import { config } from '../config.js';
 import { list, replaceAll } from './data.js';
 import { ValidationError } from './errors.js';
 import { request } from './api.js';
+import { forgetUser } from './auth.js';
 
 export const DEFAULT_PHOTO = 'assets/images/avatar.png';
 export const PASSWORD_MIN = 8;
@@ -55,7 +56,7 @@ export const AccountService = {
 
     /** Coordonnées : e-mail (mot de passe actuel exigé s'il change). */
     async updateContact(userId, input, actor) {
-        if (!config.USE_MOCK) return request('PATCH', '/me/contact', { body: input });
+        if (!config.USE_MOCK) { const r = await request('PATCH', '/me/contact', { body: input }); forgetUser(); return r; }
         requireSelf(actor, userId);
         const users = await list('users');
         const user = await findUser(users, userId);
@@ -75,7 +76,7 @@ export const AccountService = {
 
     /** Photo : data URL d'une image (déjà réduite par l'interface) ou null pour revenir à l'image par défaut. */
     async updatePhoto(userId, dataUrl, actor) {
-        if (!config.USE_MOCK) return request('PUT', '/me/photo', { body: { photo: dataUrl } });
+        if (!config.USE_MOCK) { const r = await request('PUT', '/me/photo', { body: { photo: dataUrl } }); forgetUser(); return r; }
         requireSelf(actor, userId);
         if (dataUrl !== null && !(/^data:image\/(png|jpeg|webp);base64,/.test(String(dataUrl)) && String(dataUrl).length <= MAX_PHOTO_LENGTH)) {
             throw new ValidationError('Image refusée : formats PNG, JPEG ou WebP, 200 Ko maximum.');
@@ -88,7 +89,7 @@ export const AccountService = {
     },
 
     async changePassword(userId, input, actor) {
-        if (!config.USE_MOCK) { await request('PUT', '/me/password', { body: input }); return; }
+        if (!config.USE_MOCK) { await request('PUT', '/me/password', { body: input }); forgetUser(); return; }
         requireSelf(actor, userId);
         const users = await list('users');
         const user = await findUser(users, userId);
@@ -109,6 +110,7 @@ export const AccountService = {
     async updateSettings(userId, input, actor) {
         if (!config.USE_MOCK) {
             const checked = (v) => v === true || v === '1' || v === 'on'; // une case décochée est absente du formulaire
+            forgetUser();
             return request('PUT', '/me/settings', { body: {
                 reminders: [].concat(input.reminders ?? []).map(Number),
                 calendarView: input.calendarView, sidebarCollapsed: checked(input.sidebarCollapsed),

@@ -48,7 +48,7 @@ if (ctx) {
         const needle = normalize(state.q.trim());
         const filtered = rows.filter(({ teacher, subjects }) =>
             (!state.grade || teacher.grade === state.grade) &&
-            (!needle || normalize(`${teacher.firstName} ${teacher.lastName} ${teacher.email} ${subjects.map((s) => `${s.code} ${s.name}`).join(' ')}`).includes(needle)));
+            (!needle || normalize(`${teacher.firstName} ${teacher.lastName} ${teacher.email ?? ''} ${subjects.map((s) => `${s.code} ${s.name}`).join(' ')}`).includes(needle)));
         return sortRows(filtered, getters[state.sort.key], state.sort.dir);
     };
 
@@ -167,7 +167,7 @@ if (ctx) {
                         { header: 'Heures supplémentaires', type: 'decimal1', width: 16 }, { header: 'Heures manquantes', type: 'decimal1', width: 15 },
                         { header: 'Taux de présence', type: 'percent', width: 14 }, { header: 'Absences', type: 'integer', width: 11 },
                     ],
-                    rows: data.map(({ teacher: t, subjects, hours, rate, absences }) => [t.lastName, t.firstName, t.grade, t.email, t.phone, subjects.map((s) => s.code).join(', '), hours.contract, hours.done, hours.overtime, hours.missing, rate, absences]),
+                    rows: data.map(({ teacher: t, subjects, hours, rate, absences }) => [t.lastName, t.firstName, t.grade, t.email ?? '', t.phone, subjects.map((s) => s.code).join(', '), hours.contract, hours.done, hours.overtime, hours.missing, rate, absences]),
                 }],
             };
         },

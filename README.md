@@ -29,8 +29,9 @@
 
 | Domaine | Fonctionnalités principales |
 |---|---|
-| **Personnes** | Fiches des **étudiants** et des **enseignants** (ajout, modification, suppression, export Excel / CSV) · recherche rapide |
-| **Pédagogie** | Matières et attributions · **saisie et validation des notes** (brouillon, validation, rattrapage) · résultats par classe · **génération des bulletins** (relevés de notes au format camerounais, PDF unitaire ou groupé) |
+| **Structure** | **Filières, classes et unités d'enseignement** (ajout, modification, suppression protégée) · **années universitaires** (dates des semestres, passage à l'année suivante avec décision par étudiant, archives consultables) · identité de l'établissement sur les relevés |
+| **Personnes** | Fiches des **étudiants** et des **enseignants** (ajout, modification, suppression, export Excel / CSV ; matricule saisi ou généré, e-mail facultatif ; étudiants sortis consultables) · recherche rapide |
+| **Pédagogie** | Matières et attributions · **saisie et validation des notes** (brouillon, validation, rattrapage, réouverture motivée et journalisée) · résultats par classe · **génération des bulletins** (relevés de notes au format camerounais, PDF unitaire ou groupé, par semestre) |
 | **Suivi des enseignants** | **Emploi du temps** hebdomadaire (créneaux, conflits d'enseignant, de classe et de salle) · séances prévues à **confirmer en un clic** ou à déclarer absentes · journal des **séances** (déclarer, absence, corriger) · **heures** réalisées, dues et supplémentaires |
 | **Pilotage** | Tableau de bord (indicateurs, tendances, séances à confirmer) · **calendrier** avec rappels J-7 / J-1 et notifications · profil et réglages |
 
@@ -97,7 +98,7 @@ Les pages ne lisent jamais les données directement : elles passent par `assets/
 
 - **Application complète** pour le chef de département (seul utilisateur) : frontend statique + **API PHP / MySQL** (`backend/`), intégrés et vérifiés ensemble.
 - Les écrans passent uniquement par la couche de services (`assets/js/services/`) : en mode normal ils appellent l'API, en mode démonstration autonome (`?mock=1`) ils utilisent des données simulées dans le navigateur.
-- Plus de 250 contrôles automatiques (lectures, droits, écritures, sécurité, parcours dans le navigateur) : voir [tools/tests/README.md](tools/tests/README.md).
+- Plus de 400 contrôles automatiques (lectures, droits, écritures, sécurité, parcours dans le navigateur) : voir [tools/tests/README.md](tools/tests/README.md).
 - 🔒 **Sécurité** : l'authentification et les droits sont assurés par le serveur (session, mots de passe hachés, requêtes préparées, limitation des tentatives de connexion). Les comptes de démonstration (`demo1234`) ne doivent **jamais** servir en production ; l'établissement et le doyen figurant sur les relevés sont **fictifs** tant qu'ils ne sont pas configurés.
 
 Régénérer les données de démonstration après modification du générateur (puis réinstaller la démonstration) :

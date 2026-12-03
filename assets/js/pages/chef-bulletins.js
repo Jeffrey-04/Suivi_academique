@@ -37,7 +37,8 @@ const ctx = await initPage({ role: 'chef', page: 'bulletins' });
 
 if (ctx) {
     const actor = { id: ctx.user.id, role: ctx.user.role };
-    const state = { q: '', filiere: '', level: '', status: '', sort: { key: 'name', dir: 'asc' }, page: 1, highlight: null };
+    const wantedSemester = new URLSearchParams(window.location.search).get('semester');
+    const state = { q: '', filiere: '', level: '', status: '', sort: { key: 'name', dir: 'asc' }, page: 1, highlight: null, semester: ['S1', 'S2'].includes(wantedSemester) ? wantedSemester : config.CURRENT_SEMESTER };
     let rows = [];
     let classes = [];
 
@@ -50,7 +51,8 @@ if (ctx) {
     };
 
     async function load() {
-        const [overview, allClasses] = await Promise.all([BulletinService.overview(), ReferenceService.classes()]);
+        $('filter-semester').value = state.semester;
+        const [overview, allClasses] = await Promise.all([BulletinService.overview(state.semester), ReferenceService.classes()]);
         classes = allClasses;
         const byId = new Map(allClasses.map((c) => [c.id, c]));
         rows = overview.map((row) => ({ ...row, cls: byId.get(row.student.levelId) }));
@@ -93,7 +95,7 @@ if (ctx) {
         }
         const page = paginate(all, state.page, PAGE_SIZE);
         state.page = page.page;
-        $('page-subtitle').textContent = `Semestre ${config.CURRENT_SEMESTER} ${config.ACADEMIC_YEAR} · ${formatNumber(rows.length)} étudiants${all.length !== rows.length ? ` · ${formatNumber(all.length)} correspondent aux filtres` : ''}`;
+        $('page-subtitle').textContent = `Semestre ${state.semester} ${config.ACADEMIC_YEAR} · ${formatNumber(rows.length)} étudiants${all.length !== rows.length ? ` · ${formatNumber(all.length)} correspondent aux filtres` : ''}`;
 
         const pending = toGenerate().length;
         $('btn-generate').disabled = pending === 0;
@@ -124,7 +126,7 @@ if (ctx) {
               <td>${statusBadge(row)}</td>
               <td>
                 <div class="d-flex justify-content-center gap-1">
-                  <a href="${esc(url('pages/chef/bulletin.html'))}?student=${esc(student.id)}" class="table-btn-action" title="${bulletin ? 'Voir le bulletin' : "Voir l'état du relevé"}" aria-label="Voir le bulletin de ${esc(name)}"><i class="bi bi-eye"></i></a>
+                  <a href="${esc(url('pages/chef/bulletin.html'))}?student=${esc(student.id)}&amp;semester=${esc(state.semester)}" class="table-btn-action" title="${bulletin ? 'Voir le bulletin' : "Voir l'état du relevé"}" aria-label="Voir le bulletin de ${esc(name)}"><i class="bi bi-eye"></i></a>
                   ${slot(canGenerate, `<button type="button" class="table-btn-action" data-action="generate" title="${status === 'outdated' ? 'Régénérer le bulletin' : 'Générer le bulletin'}" aria-label="${status === 'outdated' ? 'Régénérer' : 'Générer'} le bulletin de ${esc(name)}"><i class="bi ${status === 'outdated' ? 'bi-arrow-repeat' : 'bi-file-earmark-plus'}"></i></button>`)}
                   ${slot(Boolean(bulletin), `<button type="button" class="table-btn-action" data-action="pdf" title="Télécharger le PDF" aria-label="Télécharger le bulletin PDF de ${esc(name)}"><i class="bi bi-file-earmark-pdf"></i></button>`)}
                 </div>
@@ -151,7 +153,7 @@ if (ctx) {
             confirmLabel: 'Régénérer',
         })) return;
         try {
-            await BulletinService.generate({ studentIds: [row.student.id] }, actor);
+            await BulletinService.generate({ studentIds: [row.student.id], semester: state.semester }, actor);
             toast(`Bulletin de ${fullName(row.student)} ${row.status === 'outdated' ? 'régénéré' : 'généré'}.`);
             state.highlight = row.student.id;
             await refresh();
@@ -180,7 +182,7 @@ if (ctx) {
         if (!confirmed) return;
         $('btn-generate').disabled = true;
         try {
-            const result = await BulletinService.generate({ studentIds: targets.map((r) => r.student.id) }, actor);
+            const result = await BulletinService.generate({ studentIds: targets.map((r) => r.student.id), semester: state.semester }, actor);
             const total = result.generated + result.regenerated;
             toast(`${formatNumber(total)} bulletin${plural(total, '')} ${plural(total, 'généré')}${result.regenerated ? ` (dont ${formatNumber(result.regenerated)} régénéré${plural(result.regenerated, '')})` : ''}.`);
             await refresh();
@@ -254,17 +256,17 @@ if (ctx) {
             const data = visibleRows();
             if (!data.length) return null;
             const info = exportInfo({
-                summary: `${formatNumber(data.length)} étudiant${plural(data.length, '')} · semestre ${config.CURRENT_SEMESTER}`,
+                summary: `${formatNumber(data.length)} étudiant${plural(data.length, '')} · semestre ${state.semester}`,
                 filters: describeFilters([['Recherche', $('search')], ['Filière', $('filter-filiere')], ['Niveau', $('filter-level')], ['État', $('filter-status')]]),
             });
             const resultTone = (v) => ({ Admis: 'good', Rattrapage: 'warn', 'Ajourné': 'bad' }[v] ?? 'neutral');
             const statusTone = (v) => ({ Généré: 'good', 'À régénérer': 'warn', 'Prêt à générer': 'neutral' }[v] ?? 'bad');
             return {
-                filename: `bulletins-${config.CURRENT_SEMESTER}`,
+                filename: `bulletins-${state.semester}`,
                 sheets: [
                     {
                         name: 'Synthèse',
-                        title: `Bulletins du semestre ${config.CURRENT_SEMESTER} · synthèse`,
+                        title: `Bulletins du semestre ${state.semester} · synthèse`,
                         subtitle: info,
                         columns: [
                             { header: 'Matricule', width: 14 }, { header: 'Nom', width: 20 }, { header: 'Prénom', width: 18 },
@@ -283,7 +285,7 @@ if (ctx) {
                     },
                     {
                         name: 'Détail des notes',
-                        title: `Bulletins du semestre ${config.CURRENT_SEMESTER} · détail par matière`,
+                        title: `Bulletins du semestre ${state.semester} · détail par matière`,
                         subtitle: [...info.slice(0, 1), 'Relevés actuels (notes validées uniquement)'],
                         columns: [
                             { header: 'Matricule', width: 14 }, { header: 'Nom', width: 20 }, { header: 'Prénom', width: 18 }, { header: 'Classe', width: 12, align: 'center' },
@@ -298,6 +300,20 @@ if (ctx) {
                 ],
             };
         },
+    });
+
+    // Semestre affiché (S1 ou S2 de l'année active) : les bulletins du S1 restent consultables et générables au S2
+    $('filter-semester').addEventListener('change', async (e) => {
+        state.semester = e.target.value;
+        state.page = 1;
+        window.history.replaceState(null, '', `${window.location.pathname}?semester=${state.semester}`);
+        try {
+            await load();
+            render();
+        } catch (error) {
+            console.error(error);
+            $('table-body').innerHTML = `<tr><td colspan="6">${errorState()}</td></tr>`;
+        }
     });
 
     // --- Démarrage ---------------------------------------------------------------------------------

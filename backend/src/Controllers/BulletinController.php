@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -28,7 +29,7 @@ class BulletinController
         // Students
         $students = $db->query('
             SELECT id, matricule, first_name AS firstName, last_name AS lastName, birth_date AS birthDate, birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo
-            FROM students ORDER BY last_name ASC, first_name ASC
+            FROM students WHERE active = 1 ORDER BY last_name ASC, first_name ASC
         ')->fetchAll();
 
         // Subjects for semester
@@ -186,6 +187,24 @@ class BulletinController
         return $rows;
     }
 
+    /** Document d'un bulletin archivé (année close) : même gabarit, classe de l'étudiant cette année-là. */
+    public static function archivedDocument(PDO $db, array $archive, array $student, array $config): array
+    {
+        $ctx = [
+            'levels'   => $db->query('SELECT id, name, label, filiere_id AS filiereId FROM levels')->fetchAll(),
+            'filieres' => $db->query('SELECT id, code, name FROM filieres')->fetchAll(),
+            'chief'    => $db->query("SELECT first_name AS firstName, last_name AS lastName FROM users WHERE role = 'chef' LIMIT 1")->fetch() ?: null,
+        ];
+        $student['levelId'] = $archive['level_id'] ?? $student['levelId'];
+        $bulletin = json_decode((string)$archive['data'], true) ?: [];
+        return self::formatBulletinDocument($ctx, ['student' => $student, 'bulletin' => $bulletin, 'status' => 'generated'], $config);
+    }
+
+    public static function formatStored(array $b): array
+    {
+        return self::formatBulletin($b);
+    }
+
     private static function formatBulletinDocument(array $ctx, array $row, array $config): array
     {
         $level = null;
@@ -264,7 +283,7 @@ class BulletinController
     public function overview(array $params, array $body, array $query): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -278,7 +297,7 @@ class BulletinController
     {
         Auth::requireRole('chef');
         $studentId = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -309,7 +328,7 @@ class BulletinController
     {
         Auth::requireRole('chef');
         $studentId = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -370,7 +389,7 @@ class BulletinController
     {
         Auth::requireRole('chef');
         $studentId = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -398,7 +417,7 @@ class BulletinController
     {
         $user = Auth::requireRole('chef');
 
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $body['semester'] ?? $config['current_semester'];
         $studentIds = $body['studentIds'] ?? null;
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');

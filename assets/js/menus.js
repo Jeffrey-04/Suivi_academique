@@ -22,6 +22,7 @@ export const MENUS = {
         {
             title: 'Pédagogie',
             items: [
+                { id: 'structure', label: 'Filières et classes', icon: 'bi-diagram-3', href: 'pages/chef/structure.html' },
                 { id: 'subjects', label: 'Matières', icon: 'bi-book', href: 'pages/chef/matieres.html' },
                 { id: 'grade-entry', label: 'Saisie des notes', icon: 'bi-pencil-square', href: 'pages/chef/saisie-notes.html' },
                 { id: 'grades', label: 'Résultats', icon: 'bi-clipboard-data', href: 'pages/chef/notes.html' },
@@ -39,6 +40,10 @@ export const MENUS = {
         {
             title: 'Calendrier',
             items: [{ id: 'calendar', label: 'Calendrier', icon: 'bi-calendar-event', href: 'pages/chef/calendrier.html' }],
+        },
+        {
+            title: 'Administration',
+            items: [{ id: 'settings', label: 'Paramètres', icon: 'bi-gear', href: 'pages/chef/parametres.html' }],
         },
     ],
 };

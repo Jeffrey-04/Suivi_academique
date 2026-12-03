@@ -6,7 +6,7 @@ import { launch } from './cdp.mjs';
 
 const mode = process.argv[2] ?? 'all';
 const pages = {
-  chef: ['dashboard', 'etudiants', 'etudiant?id=stu-001', 'enseignants', 'enseignant?id=tea-005', 'matieres', 'saisie-notes', 'saisie-notes?subject=sub-043&type=EXAMEN', 'notes', 'bulletins', 'bulletin?student=stu-001', 'emploi-du-temps', 'presences', 'heures', 'calendrier', 'profil'],
+  chef: ['dashboard', 'etudiants', 'etudiant?id=stu-001', 'enseignants', 'enseignant?id=tea-005', 'matieres', 'saisie-notes', 'saisie-notes?subject=sub-043&type=EXAMEN', 'notes', 'bulletins', 'bulletin?student=stu-001', 'emploi-du-temps', 'presences', 'heures', 'calendrier', 'profil', 'structure', 'parametres'],
 };
 const accounts = { chef: 'chef@dept-info.demo' };
 const A11Y = `(() => {

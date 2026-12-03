@@ -396,7 +396,7 @@ const grades = [];
 const addGrade = (student, subject, type, value, status, enteredAt, validatedAt) => {
     grades.push({
         id: `grd-${pad(grades.length + 1, 4)}`,
-        studentId: student.id, subjectId: subject.id, type,
+        studentId: student.id, subjectId: subject.id, type, academicYear: YEAR,
         value, status,
         enteredBy: 'usr-chef',
         enteredAt,
@@ -471,11 +471,28 @@ if (new Set(users.map((u) => u.email)).size !== users.length) throw new Error('E
 
 // ---- Écriture -------------------------------------------------------------------------
 
-const collections = { users, filieres, levels, units, students, teachers, subjects, grades, bulletins, sessions, timetableSlots, timetableExceptions, events, notifications };
+// ---- Année universitaire et paramètres de l'établissement (modifiables par le chef dans « Paramètres ») -----------
+const academicYears = [{ id: YEAR, s1Start: '2026-09-14', s1End: '2027-01-31', s2Start: '2027-02-01', s2End: '2027-07-31', createdAt: '2026-09-01' }];
+// Établissement FICTIF (valeurs de démonstration : aucun établissement réel n'est représenté)
+const settings = [
+    { name: 'institution', value: {
+        university: { fr: 'UNIVERSITÉ DE DÉMONSTRATION', en: 'DEMONSTRATION UNIVERSITY' },
+        faculty: { fr: 'FACULTÉ DES SCIENCES ET TECHNIQUES', en: 'FACULTY OF SCIENCE AND TECHNOLOGY' },
+        domain: { fr: 'SCIENCES ET TECHNOLOGIES', en: 'SCIENCE AND TECHNOLOGY' },
+        dean: { title: { fr: "Le Chef d'Établissement", en: 'The Dean / Director' }, name: 'Pr. Marcel Ekani' },
+    } },
+    { name: 'department', value: 'Département Informatique' },
+];
+// Archives des années closes et journal des réouvertures : vides au départ (remplis par l'application)
+const gradesArchive = [];
+const bulletinsArchive = [];
+const gradeReopenings = [];
+
+const collections = { users, filieres, levels, units, students, teachers, subjects, grades, bulletins, sessions, timetableSlots, timetableExceptions, events, notifications, academicYears, settings, gradesArchive, bulletinsArchive, gradeReopenings };
 mkdirSync(OUT, { recursive: true });
 for (const [name, items] of Object.entries(collections)) {
     // un enregistrement par ligne : fichiers lisibles et diffs propres
-    const body = '[\n' + items.map((i) => '  ' + JSON.stringify(i)).join(',\n') + '\n]\n';
+    const body = items.length ? '[\n' + items.map((i) => '  ' + JSON.stringify(i)).join(',\n') + '\n]\n' : '[]\n';
     writeFileSync(join(OUT, `${name}.json`), body);
 }
 

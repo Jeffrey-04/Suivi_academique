@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Suivi Académique API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API REST PHP de l'application Suivi Académique.
 
@@ -32,6 +32,8 @@ tags:
   - name: Configuration
   - name: Authentification
   - name: Référentiels
+  - name: Structure pédagogique
+  - name: Paramètres et années universitaires
   - name: Étudiants
   - name: Enseignants
   - name: Matières
@@ -49,8 +51,11 @@ paths:
       summary: Configuration publique de l'instance
       description: >
         Aucune connexion requise. Renvoie le mode (`demo` / `production`), la date du jour du serveur (simulée en mode démonstration),
-        l'année et le semestre, l'identité de l'établissement, la position du campus et, en mode démonstration seulement,
-        les comptes de démonstration. Ne contient aucun secret. Le frontend la charge au démarrage.
+        l'année universitaire active et le semestre courant (S2 dès la date de début du semestre 2), les dates
+        (`semesterStart`, `semesterEnd`, `yearStart`, `yearEnd`, `semesters.S1/S2.start/end`), le département et l'identité de
+        l'établissement (réglés dans « Paramètres », table `app_settings`), la position du campus et, en mode démonstration
+        seulement, les comptes de démonstration. Ne contient aucun secret. Le frontend la charge au démarrage et la garde
+        en cache pour la session de l'onglet.
       security: []
       responses:
         "200": { $ref: "#/components/responses/JsonObject" }
@@ -103,13 +108,27 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/JsonArray" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Structure pédagogique]
+      summary: Créer une filière
+      requestBody: { $ref: "#/components/requestBodies/Filiere" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /levels:
     get:
       tags: [Référentiels]
-      summary: Lister les niveaux
+      summary: Lister les classes (niveaux)
       responses:
         "200": { $ref: "#/components/responses/JsonArray" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Structure pédagogique]
+      summary: Créer une classe (un niveau d'une filière)
+      requestBody: { $ref: "#/components/requestBodies/Level" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+        "422": { $ref: "#/components/responses/ValidationError" }
   /classes:
     get:
       tags: [Référentiels]
@@ -127,13 +146,201 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/JsonArray" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Structure pédagogique]
+      summary: Créer une unité d'enseignement
+      requestBody: { $ref: "#/components/requestBodies/Unit" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /structure:
+    get:
+      tags: [Structure pédagogique]
+      summary: Filières, classes et UE avec leurs effectifs
+      description: "`filieres[]` (nombre de classes), `levels[]` (étudiants actifs, matières, UE), `units[]` (matières rattachées)."
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /filieres/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    put:
+      tags: [Structure pédagogique]
+      summary: Modifier une filière
+      requestBody: { $ref: "#/components/requestBodies/Filiere" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Structure pédagogique]
+      summary: Supprimer une filière
+      description: Refusé (422) tant que la filière a des classes.
+      responses:
+        "204": { description: Filière supprimée. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /levels/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    put:
+      tags: [Structure pédagogique]
+      summary: Modifier une classe
+      description: Filière et niveau non modifiables dès qu'un étudiant, une matière ou une UE est rattaché à la classe.
+      requestBody: { $ref: "#/components/requestBodies/Level" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Structure pédagogique]
+      summary: Supprimer une classe
+      description: Refusé (422) si la classe a des étudiants, des matières ou des UE.
+      responses:
+        "204": { description: Classe supprimée. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /units/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    put:
+      tags: [Structure pédagogique]
+      summary: Modifier une unité d'enseignement
+      description: Classe et semestre non modifiables dès qu'une matière est rattachée à l'UE.
+      requestBody: { $ref: "#/components/requestBodies/Unit" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Structure pédagogique]
+      summary: Supprimer une unité d'enseignement
+      description: Refusé (422) si des matières y sont rattachées.
+      responses:
+        "204": { description: Unité supprimée. }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /settings:
+    get:
+      tags: [Paramètres et années universitaires]
+      summary: Paramètres de l'établissement et années universitaires
+      description: "`department`, `identity` (champs du relevé de notes), `activeYear`, `currentSemester`, `years[]` (dates de chaque année)."
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /settings/identity:
+    put:
+      tags: [Paramètres et années universitaires]
+      summary: Modifier le département et l'identité de l'établissement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                department: { type: string }
+                universityFr: { type: string }
+                universityEn: { type: string }
+                facultyFr: { type: string }
+                facultyEn: { type: string }
+                domainFr: { type: string }
+                domainEn: { type: string }
+                deanTitleFr: { type: string }
+                deanTitleEn: { type: string }
+                deanName: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /academic-years/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: 2026-2027 } }
+    put:
+      tags: [Paramètres et années universitaires]
+      summary: Modifier les dates des semestres de l'année active
+      description: Seule l'année active est modifiable. Dates entre le 1er juillet de l'année de début et le 30 septembre de l'année de fin, dans l'ordre S1 début < S1 fin < S2 début < S2 fin.
+      requestBody: { $ref: "#/components/requestBodies/YearDates" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /academic-years/rollover:
+    get:
+      tags: [Paramètres et années universitaires]
+      summary: Préparer le passage à l'année suivante
+      description: >
+        Année suivante proposée (dates par défaut), `allowed` (à partir du début du semestre 2), nombre de notes, de brouillons,
+        de bulletins et de créneaux reconductibles, et une proposition par étudiant actif : `promote` (admis, avec la classe
+        supérieure de la même filière), `repeat`, ou `leave` (fin de cycle).
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Paramètres et années universitaires]
+      summary: Passer à l'année suivante
+      description: >
+        En une transaction : archive les notes et bulletins de l'année active (tables `grades_archive`, `bulletins_archive`),
+        applique la décision de chaque étudiant actif (une décision valide est exigée pour chacun ; `leave` le marque inactif,
+        son historique reste consultable), crée l'année suivante et, si `copyTimetable` est vrai, reconduit les créneaux
+        (dates décalées d'un an). Refusé (422) avant le semestre 2. Irréversible.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/YearDates" }
+                - type: object
+                  required: [decisions]
+                  properties:
+                    copyTimetable: { type: boolean }
+                    decisions:
+                      type: array
+                      items:
+                        type: object
+                        required: [studentId, action]
+                        properties:
+                          studentId: { type: string }
+                          action: { type: string, enum: [promote, repeat, leave] }
+                          levelId: { type: string, description: Classe de destination (obligatoire pour promote). }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /archives:
+    get:
+      tags: [Paramètres et années universitaires]
+      summary: Années archivées
+      description: Une ligne par année passée, avec le nombre de notes et de bulletins archivés.
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /archives/{year}/bulletins:
+    get:
+      tags: [Paramètres et années universitaires]
+      summary: Bulletins archivés d'une année
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: string, example: 2026-2027 } }
+        - { name: semester, in: query, schema: { type: string, enum: [S1, S2] } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /archives/{year}/bulletins/{id}:
+    get:
+      tags: [Paramètres et années universitaires]
+      summary: Relevé de notes archivé (instantané, en lecture seule)
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /students/count:
     get:
       tags: [Étudiants]
-      summary: Compter les étudiants (chef)
+      summary: Compter les étudiants actifs (chef)
       responses:
         "200":
-          description: Nombre total.
+          description: Nombre d'étudiants actifs.
           content:
             application/json:
               schema:
@@ -150,13 +357,16 @@ paths:
         - { $ref: "#/components/parameters/FiliereIdQuery" }
         - { $ref: "#/components/parameters/LevelIdQuery" }
         - { name: q, in: query, description: Recherche textuelle insensible à la casse et aux accents., schema: { type: string } }
+        - { name: status, in: query, description: "`active` (défaut), `left` (sortis au passage d'année, historique consultable) ou `all`.", schema: { type: string, enum: [active, left, all] } }
       responses:
         "200": { $ref: "#/components/responses/JsonArray" }
         "401": { $ref: "#/components/responses/Unauthorized" }
     post:
       tags: [Étudiants]
       summary: Créer un étudiant (chef)
-      description: Le backend valide les champs et génère le matricule. L'étudiant n'a pas de compte de connexion.
+      description: >
+        Le backend valide les champs. `matricule` facultatif (format `^[A-Z0-9][A-Z0-9/-]{2,29}$`, unique) : généré s'il est vide.
+        `email` facultatif (unique s'il est renseigné, `null` sinon). L'étudiant n'a pas de compte de connexion ; la réponse porte `active`.
       requestBody: { $ref: "#/components/requestBodies/JsonObject" }
       responses:
         "201": { $ref: "#/components/responses/JsonObject" }
@@ -177,6 +387,9 @@ paths:
     put:
       tags: [Étudiants]
       summary: Modifier un étudiant (chef)
+      description: >
+        Matricule modifiable (même format, unique). Changement de classe refusé si l'étudiant a déjà des notes de l'année active :
+        le passage en classe supérieure se fait au passage à l'année suivante.
       requestBody: { $ref: "#/components/requestBodies/JsonObject" }
       responses:
         "200": { $ref: "#/components/responses/JsonObject" }
@@ -362,11 +575,41 @@ paths:
   /grades:
     get:
       tags: [Notes]
-      summary: Lister les notes accessibles
+      summary: Lister les notes de l'année active
+      description: Chaque note porte `academicYear` ; les années passées sont dans les archives.
       parameters:
         - { name: studentId, in: query, schema: { type: string } }
         - { name: subjectId, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { type: string, enum: [brouillon, validee] } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /grades/{id}/reopen:
+    post:
+      tags: [Notes]
+      summary: Rouvrir une note validée (retour en brouillon)
+      description: Motif obligatoire (5 à 200 caractères), consigné dans le journal `grade_reopenings`. Les bulletins déjà générés passent « à régénérer ».
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 5, maxLength: 200 }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /grades/reopenings:
+    get:
+      tags: [Notes]
+      summary: Journal des réouvertures de notes
+      parameters:
+        - { $ref: "#/components/parameters/SubjectIdQuery" }
       responses:
         "200": { $ref: "#/components/responses/JsonArray" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -418,6 +661,8 @@ paths:
     get:
       tags: [Bulletins]
       summary: Synthèse des bulletins (chef)
+      parameters:
+        - { $ref: "#/components/parameters/SemesterQuery" }
       responses:
         "200": { $ref: "#/components/responses/JsonObject" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -428,6 +673,7 @@ paths:
       summary: Construire le relevé de notes d'un étudiant
       parameters:
         - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/SemesterQuery" }
       responses:
         "200": { $ref: "#/components/responses/JsonObject" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -439,6 +685,7 @@ paths:
       summary: Lire le bulletin d'un étudiant
       parameters:
         - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/SemesterQuery" }
       responses:
         "200": { $ref: "#/components/responses/JsonObject" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -450,6 +697,7 @@ paths:
       summary: Télécharger le document du bulletin
       parameters:
         - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/SemesterQuery" }
       responses:
         "200":
           description: Document du bulletin généré par le backend.
@@ -954,6 +1202,11 @@ components:
       name: subjectId
       in: query
       schema: { type: string }
+    SemesterQuery:
+      name: semester
+      in: query
+      description: Semestre de l'année active (défaut = semestre courant).
+      schema: { type: string, enum: [S1, S2] }
   requestBodies:
     JsonObject:
       required: true
@@ -961,6 +1214,44 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/JsonObject" }
+    Filiere:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, name]
+            properties:
+              code: { type: string, pattern: "^[A-Z][A-Z0-9]{1,9}$", example: GL, description: Unique ; entre dans les matricules générés. }
+              name: { type: string, minLength: 3, maxLength: 120 }
+    Level:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [filiereId, name]
+            properties:
+              filiereId: { type: string }
+              name: { type: string, enum: [L1, L2, L3, M1, M2], description: Unique dans la filière ; le libellé (Licence 1…) est déduit. }
+    Unit:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, name, type, levelId, semester]
+            properties:
+              code: { type: string, pattern: "^[A-Z0-9]{2,12}$", example: UE1GL3 }
+              name: { type: string, minLength: 3, maxLength: 120 }
+              type: { type: string, enum: [UEF, UEC] }
+              levelId: { type: string }
+              semester: { type: string, enum: [S1, S2] }
+    YearDates:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/YearDates" }
   responses:
     JsonObject:
       description: Objet JSON de résultat.
@@ -1011,6 +1302,14 @@ components:
         active: { type: boolean }
         mustChangePassword: { type: boolean }
         settings: { type: object, nullable: true, additionalProperties: true }
+    YearDates:
+      type: object
+      required: [s1Start, s1End, s2Start, s2End]
+      properties:
+        s1Start: { type: string, format: date }
+        s1End: { type: string, format: date }
+        s2Start: { type: string, format: date }
+        s2End: { type: string, format: date }
     TimetableSlot:
       type: object
       properties:

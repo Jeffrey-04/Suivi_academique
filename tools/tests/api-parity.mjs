@@ -85,6 +85,14 @@ await check('events rattrapage-open', 'chef', 'GET', '/events/rattrapage-open', 
 await check('events notification-count', 'chef', 'GET', '/events/evt-006/notification-count', async () => ({ count: await M.EventService.notificationCount('evt-006') }));
 await check('notifications', 'chef', 'GET', '/notifications?limit=5', () => M.NotificationService.listForUser('usr-chef', 5));
 await check('notifications unread-count', 'chef', 'GET', '/notifications/unread-count', async () => ({ count: await M.NotificationService.unreadCount('usr-chef') }));
+// ---- Structure, paramètres, archives, réouvertures
+await check('structure overview', 'chef', 'GET', '/structure', () => M.StructureService.overview());
+await check('settings', 'chef', 'GET', '/settings', () => M.SettingsService.get());
+await check('rollover preview', 'chef', 'GET', '/academic-years/rollover', () => M.SettingsService.rolloverPreview());
+await check('archives (aucune)', 'chef', 'GET', '/archives', () => M.SettingsService.archives());
+await check('grades reopenings (aucune)', 'chef', 'GET', '/grades/reopenings', () => M.GradeService.reopenings());
+await check('students ?status=left (aucun)', 'chef', 'GET', '/students?status=left', () => M.StudentService.list({ status: 'left' }));
+await check('students ?status=all', 'chef', 'GET', '/students?status=all', () => M.StudentService.list({ status: 'all' }));
 // ---- Compte du chef
 await check('me/profile', 'chef', 'GET', '/me/profile', () => M.AccountService.profile('usr-chef'));
 await check('auth/me', 'chef', 'GET', '/auth/me', async () => (await M.AccountService.profile('usr-chef')).user);

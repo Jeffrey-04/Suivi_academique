@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -179,7 +180,7 @@ class CalendarController
     public function rattrapageOpen(): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
 
@@ -193,7 +194,7 @@ class CalendarController
     public function createEvent(array $params, array $body): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
 
@@ -229,7 +230,7 @@ class CalendarController
     {
         Auth::requireRole('chef');
         $id = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $checkStmt = $db->prepare('SELECT * FROM events WHERE id = ?');

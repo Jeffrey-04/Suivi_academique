@@ -43,7 +43,8 @@ $defaultConfig = [
         'charset'  => 'utf8mb4',
     ],
 
-    // Paramètres académiques (renvoyés au frontend par GET /config : source unique de vérité)
+    // Paramètres académiques : valeurs initiales (installation). Ensuite, la source est la base
+    // (tables academic_years et app_settings, page Paramètres), lue par Academic::config().
     'app_name'          => 'Suivi Académique',
     'department'        => 'Département Informatique',
     'academic_year'     => '2026-2027',
@@ -54,7 +55,7 @@ $defaultConfig = [
     // Date du jour : null = vraie date du serveur. Le mode « demo » la fixe au 25/01/2027 (cohérente avec le jeu d'essai).
     'simulated_today'   => null,
 
-    // Établissement (VALEURS FICTIVES de démonstration : à remplacer dans config.local.php)
+    // Établissement (VALEURS FICTIVES de démonstration ; valeurs initiales, modifiables dans Paramètres)
     'institution' => [
         'university' => ['fr' => 'UNIVERSITÉ DE DÉMONSTRATION', 'en' => 'DEMONSTRATION UNIVERSITY'],
         'faculty'    => ['fr' => 'FACULTÉ DES SCIENCES ET TECHNIQUES', 'en' => 'FACULTY OF SCIENCE AND TECHNOLOGY'],

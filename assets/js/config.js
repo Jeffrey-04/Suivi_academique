@@ -50,7 +50,11 @@ export const config = {
 
     ACADEMIC_YEAR: '2026-2027',
     CURRENT_SEMESTER: 'S1',
-    SEMESTER_START: '2026-09-14', // début des cours : borne basse des sélecteurs de période
+    SEMESTER_START: '2026-09-14', // début du semestre en cours : borne basse des sélecteurs de période
+    SEMESTER_END: '2027-01-31',
+    YEAR_START: '2026-09-14', // début de l'année universitaire active (une séance ne peut pas la précéder)
+    YEAR_END: '2027-07-31',
+    SEMESTERS: { S1: { start: '2026-09-14', end: '2027-01-31' }, S2: { start: '2027-02-01', end: '2027-07-31' } },
     REMINDER_DAYS: [7, 1], // rappels automatiques : J-7 et J-1 avant le début d'un événement
 
     STORAGE_PREFIX: 'school:',
@@ -77,23 +81,95 @@ export const ROLES = {
     chef: { label: 'Chef de département', home: 'pages/chef/dashboard.html', profile: 'pages/chef/profil.html', icon: 'bi-person-badge' },
 };
 
-/** Applique la configuration du serveur (GET /config). Sans effet en mode simulé. */
-export async function loadRemoteConfig() {
-    if (config.USE_MOCK) return;
-    try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 6000);
-        const res = await fetch(`${config.API_BASE_URL}/config`, { headers: { Accept: 'application/json' }, credentials: 'include', signal: controller.signal });
-        clearTimeout(timer);
-        if (!res.ok) throw new Error(`GET /config : ${res.status}`);
-        const r = await res.json();
+/**
+ * Applique l'année active et les paramètres de l'établissement (même règle que backend/src/Academic.php) :
+ * l'année active est la plus récente ; le semestre en cours est S2 à partir de la date de début du S2.
+ */
+export function applyAcademic(years, settings, today) {
+    const year = [...(years ?? [])].sort((a, b) => b.s1Start.localeCompare(a.s1Start) || b.id.localeCompare(a.id))[0];
+    if (year) {
+        const semester = today >= year.s2Start ? 'S2' : 'S1';
+        const semesters = { S1: { start: year.s1Start, end: year.s1End }, S2: { start: year.s2Start, end: year.s2End } };
         Object.assign(config, {
-            APP_NAME: r.appName ?? config.APP_NAME, DEPARTMENT: r.department ?? config.DEPARTMENT, ACADEMIC_YEAR: r.academicYear ?? config.ACADEMIC_YEAR,
-            CURRENT_SEMESTER: r.currentSemester ?? config.CURRENT_SEMESTER, SEMESTER_START: r.semesterStart ?? config.SEMESTER_START,
-            REMINDER_DAYS: r.reminderDays ?? config.REMINDER_DAYS,
-            SERVER_TODAY: r.today ?? null, DEMO: r.mode === 'demo', DEMO_ACCOUNTS: r.demoAccounts ?? [],
+            ACADEMIC_YEAR: year.id, CURRENT_SEMESTER: semester, SEMESTERS: semesters,
+            SEMESTER_START: semesters[semester].start, SEMESTER_END: semesters[semester].end, YEAR_START: year.s1Start, YEAR_END: year.s2End,
         });
-        if (r.institution) Object.assign(INSTITUTION, r.institution);
+    }
+    for (const { name, value } of settings ?? []) {
+        if (name === 'institution' && value) Object.assign(INSTITUTION, value);
+        if (name === 'department' && value) config.DEPARTMENT = value;
+    }
+}
+
+function applyServer(r) {
+    Object.assign(config, {
+        APP_NAME: r.appName ?? config.APP_NAME, DEPARTMENT: r.department ?? config.DEPARTMENT, ACADEMIC_YEAR: r.academicYear ?? config.ACADEMIC_YEAR,
+        CURRENT_SEMESTER: r.currentSemester ?? config.CURRENT_SEMESTER, SEMESTER_START: r.semesterStart ?? config.SEMESTER_START,
+        SEMESTER_END: r.semesterEnd ?? config.SEMESTER_END, YEAR_START: r.yearStart ?? config.YEAR_START, YEAR_END: r.yearEnd ?? config.YEAR_END,
+        SEMESTERS: r.semesters ?? config.SEMESTERS, REMINDER_DAYS: r.reminderDays ?? config.REMINDER_DAYS,
+        SERVER_TODAY: r.today ?? null, DEMO: r.mode === 'demo', DEMO_ACCOUNTS: r.demoAccounts ?? [],
+    });
+    if (r.institution) Object.assign(INSTITUTION, r.institution);
+}
+
+const CONFIG_CACHE = 'school:config';
+
+/** Oublie la configuration mise en cache (après une modification des paramètres) : la page suivante la relit. */
+export function invalidateConfig() {
+    try { sessionStorage.removeItem(CONFIG_CACHE); } catch { /* rien à oublier */ }
+}
+
+async function fetchServerConfig() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(`${config.API_BASE_URL}/config`, { headers: { Accept: 'application/json' }, credentials: 'include', signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`GET /config : ${res.status}`);
+    return res.json();
+}
+
+/** Mode simulé : année et paramètres lus dans les données de démonstration (modifiables, donc localStorage d'abord). */
+async function loadMockConfig() {
+    const read = async (name) => {
+        try {
+            const local = localStorage.getItem(config.STORAGE_PREFIX + name);
+            if (local) return JSON.parse(local);
+        } catch { /* stockage indisponible */ }
+        const res = await fetch(url(`assets/mock/${name}.json`));
+        return res.ok ? res.json() : [];
+    };
+    try {
+        const [years, settings] = await Promise.all([read('academicYears'), read('settings')]);
+        applyAcademic(years, settings, config.MOCK_TODAY);
+    } catch (error) {
+        console.error('Paramètres de démonstration indisponibles :', error);
+    }
+}
+
+/**
+ * Applique la configuration du serveur (GET /config). Pour une navigation fluide, la réponse est gardée pour la session :
+ * les pages suivantes l'utilisent aussitôt et la rafraîchissent en arrière-plan (prise en compte à la page suivante).
+ */
+export async function loadRemoteConfig() {
+    if (!browser || globalThis.SCHOOL_MODE) {
+        if (config.USE_MOCK) await loadMockConfig();
+        else if (!config.USE_MOCK && browser) { try { applyServer(await fetchServerConfig()); } catch (error) { console.error(error); } }
+        return;
+    }
+    if (config.USE_MOCK) { await loadMockConfig(); return; }
+    let cached = null;
+    try { cached = JSON.parse(sessionStorage.getItem(CONFIG_CACHE) ?? 'null'); } catch { cached = null; }
+    const refresh = fetchServerConfig().then((r) => {
+        try { sessionStorage.setItem(CONFIG_CACHE, JSON.stringify(r)); } catch { /* cache facultatif */ }
+        return r;
+    });
+    if (cached) {
+        applyServer(cached);
+        refresh.catch(() => {}); // rafraîchie pour la page suivante
+        return;
+    }
+    try {
+        applyServer(await refresh);
     } catch (error) {
         console.error('Configuration du serveur indisponible, valeurs par défaut utilisées :', error);
     }

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -30,6 +31,37 @@ class PeopleController
         return Ids::next($db, $prefix);
     }
 
+    /** E-mail facultatif (les fiches n'ont pas de compte) : valide et unique dans la table s'il est renseigné. */
+    private static function emailError(PDO $db, string $table, string $email, ?string $ownId): ?string
+    {
+        if ($email === '') {
+            return null;
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return "L'adresse e-mail n'est pas valide.";
+        }
+        $check = $db->prepare("SELECT 1 FROM `$table` WHERE LOWER(email) = ? AND id <> ?");
+        $check->execute([$email, $ownId ?? '']);
+        return $check->fetch() ? 'Cette adresse e-mail est déjà utilisée.' : null;
+    }
+
+    /** Matricule saisi par le chef (celui de l'établissement) : 3 à 30 caractères, unique. */
+    private static function matriculeError(PDO $db, string $matricule, ?string $ownId): ?string
+    {
+        if (!preg_match('#^[A-Z0-9][A-Z0-9/-]{2,29}$#', $matricule)) {
+            return 'Matricule invalide : 3 à 30 lettres ou chiffres (« - » et « / » acceptés).';
+        }
+        $check = $db->prepare('SELECT 1 FROM students WHERE matricule = ? AND id <> ?');
+        $check->execute([$matricule, $ownId ?? '']);
+        return $check->fetch() ? 'Ce matricule est déjà attribué à un autre étudiant.' : null;
+    }
+
+    private static function formatStudent(array $row): array
+    {
+        $row['active'] = (bool)($row['active'] ?? 1);
+        return $row;
+    }
+
     // ==========================================
     // STUDENTS
     // ==========================================
@@ -40,9 +72,16 @@ class PeopleController
         $db = Database::getConnection();
 
         $sql = 'SELECT id, matricule, first_name AS firstName, last_name AS lastName, birth_date AS birthDate,
-                       birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo
+                       birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo, active
                 FROM students WHERE 1=1';
         $bindings = [];
+
+        $status = (string)($query['status'] ?? 'active');
+        if ($status === 'left') {
+            $sql .= ' AND active = 0';
+        } elseif ($status !== 'all') {
+            $sql .= ' AND active = 1';
+        }
 
         if (!empty($query['filiereId'])) {
             $sql .= ' AND filiere_id = ?';
@@ -56,7 +95,7 @@ class PeopleController
         $sql .= ' ORDER BY last_name ASC, first_name ASC';
         $stmt = $db->prepare($sql);
         $stmt->execute($bindings);
-        $rows = $stmt->fetchAll();
+        $rows = array_map([self::class, 'formatStudent'], $stmt->fetchAll());
 
         // Filtre de recherche q côté PHP si présent (insensible accents et casse)
         if (!empty($query['q'])) {
@@ -77,7 +116,7 @@ class PeopleController
         $db = Database::getConnection();
 
         $stmt = $db->prepare('SELECT id, matricule, first_name AS firstName, last_name AS lastName, birth_date AS birthDate,
-                                     birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo
+                                     birth_place AS birthPlace, email, phone, filiere_id AS filiereId, level_id AS levelId, photo, active
                               FROM students WHERE id = ?');
         $stmt->execute([$id]);
         $student = $stmt->fetch();
@@ -86,21 +125,21 @@ class PeopleController
             Response::json(['message' => 'Étudiant introuvable.'], 404);
         }
 
-        Response::json($student);
+        Response::json(self::formatStudent($student));
     }
 
     public function countStudents(): void
     {
         Auth::requireRole('chef');
         $db = Database::getConnection();
-        $count = (int)$db->query('SELECT COUNT(*) FROM students')->fetchColumn();
+        $count = (int)$db->query('SELECT COUNT(*) FROM students WHERE active = 1')->fetchColumn();
         Response::json(['count' => $count]);
     }
 
     public function createStudent(array $params, array $body): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $errors = [];
@@ -118,14 +157,12 @@ class PeopleController
         if (mb_strlen($lastName) < 2) {
             $errors['lastName'] = 'Le nom est obligatoire (2 caractères minimum).';
         }
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors['email'] = "L'adresse e-mail n'est pas valide.";
-        } else {
-            $check = $db->prepare('SELECT 1 FROM students WHERE LOWER(email) = ?');
-            $check->execute([$email]);
-            if ($check->fetch()) {
-                $errors['email'] = 'Cette adresse e-mail est déjà utilisée.';
-            }
+        if ($err = self::emailError($db, 'students', $email, null)) {
+            $errors['email'] = $err;
+        }
+        $matricule = strtoupper(trim((string)($body['matricule'] ?? '')));
+        if ($matricule !== '' && ($err = self::matriculeError($db, $matricule, null))) {
+            $errors['matricule'] = $err;
         }
 
         if (mb_strlen($birthPlace) > 60) {
@@ -158,7 +195,7 @@ class PeopleController
             Response::validationError('Veuillez corriger les champs signalés.', $errors);
         }
 
-        // Génération du matricule
+        // Matricule laissé vide : génération automatique (année + filière + chiffre du niveau + numéro)
         // Chiffre du niveau : L1..L3 = 1..3, M1 = 4, M2 = 5
         $lvlName = $level['name'];
         $digit = $lvlName[0] === 'L' ? (int)$lvlName[1] : 3 + (int)$lvlName[1];
@@ -172,7 +209,9 @@ class PeopleController
             $seq = (int)substr($m, strlen($prefix));
             $lastSeq = max($lastSeq, $seq);
         }
-        $matricule = sprintf('%s%03d', $prefix, $lastSeq + 1);
+        if ($matricule === '') {
+            $matricule = sprintf('%s%03d', $prefix, $lastSeq + 1);
+        }
 
         $id = self::generateId('stu', $db, 'students');
         $defaultPhoto = 'assets/images/avatar.png';
@@ -185,7 +224,7 @@ class PeopleController
             ');
             $stmt->execute([
                 $id, $matricule, $firstName, $lastName, $birthDate,
-                $birthPlace, $email, $phone,
+                $birthPlace, $email ?: null, $phone,
                 $level['filiere_id'], $level['id'], $defaultPhoto
             ]);
 
@@ -202,11 +241,12 @@ class PeopleController
             'lastName'   => $lastName,
             'birthDate'  => $birthDate,
             'birthPlace' => $birthPlace,
-            'email'      => $email,
+            'email'      => $email ?: null,
             'phone'      => $phone,
             'filiereId'  => $level['filiere_id'],
             'levelId'    => $level['id'],
             'photo'      => $defaultPhoto,
+            'active'     => true,
         ], 201);
     }
 
@@ -214,7 +254,7 @@ class PeopleController
     {
         Auth::requireRole('chef');
         $id = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $stmt = $db->prepare('SELECT * FROM students WHERE id = ?');
@@ -239,14 +279,12 @@ class PeopleController
         if (mb_strlen($lastName) < 2) {
             $errors['lastName'] = 'Le nom est obligatoire (2 caractères minimum).';
         }
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors['email'] = "L'adresse e-mail n'est pas valide.";
-        } else {
-            $check = $db->prepare('SELECT 1 FROM students WHERE LOWER(email) = ? AND id != ?');
-            $check->execute([$email, $id]);
-            if ($check->fetch()) {
-                $errors['email'] = 'Cette adresse e-mail est déjà utilisée.';
-            }
+        if ($err = self::emailError($db, 'students', $email, $id)) {
+            $errors['email'] = $err;
+        }
+        $matricule = strtoupper(trim((string)($body['matricule'] ?? ''))) ?: $student['matricule'];
+        if ($matricule !== $student['matricule'] && ($err = self::matriculeError($db, $matricule, $id))) {
+            $errors['matricule'] = $err;
         }
 
         if (mb_strlen($birthPlace) > 60) {
@@ -265,7 +303,7 @@ class PeopleController
             $grdStmt = $db->prepare('SELECT 1 FROM grades WHERE student_id = ? LIMIT 1');
             $grdStmt->execute([$id]);
             if ($grdStmt->fetch()) {
-                $errors['levelId'] = 'Changement de classe impossible : cet étudiant a déjà des notes.';
+                $errors['levelId'] = 'Changement de classe impossible : cet étudiant a déjà des notes cette année (le passage en classe supérieure se fait lors du passage à l\'année suivante).';
             }
         }
 
@@ -288,13 +326,13 @@ class PeopleController
         try {
             $upd = $db->prepare('
                 UPDATE students
-                SET first_name = ?, last_name = ?, birth_date = ?, birth_place = ?,
+                SET matricule = ?, first_name = ?, last_name = ?, birth_date = ?, birth_place = ?,
                     email = ?, phone = ?, filiere_id = ?, level_id = ?
                 WHERE id = ?
             ');
             $upd->execute([
-                $firstName, $lastName, $birthDate, $birthPlace,
-                $email, $phone, $level['filiere_id'], $level['id'], $id
+                $matricule, $firstName, $lastName, $birthDate, $birthPlace,
+                $email ?: null, $phone, $level['filiere_id'], $level['id'], $id
             ]);
 
             $db->commit();
@@ -305,16 +343,17 @@ class PeopleController
 
         Response::json([
             'id'         => $id,
-            'matricule'  => $student['matricule'],
+            'matricule'  => $matricule,
             'firstName'  => $firstName,
             'lastName'   => $lastName,
             'birthDate'  => $birthDate,
             'birthPlace' => $birthPlace,
-            'email'      => $email,
+            'email'      => $email ?: null,
             'phone'      => $phone,
             'filiereId'  => $level['filiere_id'],
             'levelId'    => $level['id'],
             'photo'      => $student['photo'],
+            'active'     => (bool)$student['active'],
         ]);
     }
 
@@ -428,14 +467,8 @@ class PeopleController
             $errors['grade'] = 'Choisissez un grade.';
         }
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors['email'] = "L'adresse e-mail n'est pas valide.";
-        } else {
-            $check = $db->prepare('SELECT 1 FROM teachers WHERE LOWER(email) = ?');
-            $check->execute([$email]);
-            if ($check->fetch()) {
-                $errors['email'] = 'Cette adresse e-mail est déjà utilisée.';
-            }
+        if ($err = self::emailError($db, 'teachers', $email, null)) {
+            $errors['email'] = $err;
         }
 
         if ($phone !== '' && !preg_match('/^\+?[0-9][0-9 ]{6,18}$/', $phone)) {
@@ -460,7 +493,7 @@ class PeopleController
                 INSERT INTO teachers (id, first_name, last_name, grade, email, phone, contract_hours, photo)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ');
-            $stmt->execute([$id, $firstName, $lastName, $grade, $email, $phone, $hours, $defaultPhoto]);
+            $stmt->execute([$id, $firstName, $lastName, $grade, $email ?: null, $phone, $hours, $defaultPhoto]);
 
             $db->commit();
         } catch (Throwable $e) {
@@ -473,7 +506,7 @@ class PeopleController
             'firstName'     => $firstName,
             'lastName'      => $lastName,
             'grade'         => $grade,
-            'email'         => $email,
+            'email'         => $email ?: null,
             'phone'         => $phone,
             'contractHours' => $hours,
             'photo'         => $defaultPhoto,
@@ -512,14 +545,8 @@ class PeopleController
             $errors['grade'] = 'Choisissez un grade.';
         }
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors['email'] = "L'adresse e-mail n'est pas valide.";
-        } else {
-            $check = $db->prepare('SELECT 1 FROM teachers WHERE LOWER(email) = ? AND id != ?');
-            $check->execute([$email, $id]);
-            if ($check->fetch()) {
-                $errors['email'] = 'Cette adresse e-mail est déjà utilisée.';
-            }
+        if ($err = self::emailError($db, 'teachers', $email, $id)) {
+            $errors['email'] = $err;
         }
 
         if ($phone !== '' && !preg_match('/^\+?[0-9][0-9 ]{6,18}$/', $phone)) {
@@ -543,7 +570,7 @@ class PeopleController
                 SET first_name = ?, last_name = ?, grade = ?, email = ?, phone = ?, contract_hours = ?
                 WHERE id = ?
             ');
-            $upd->execute([$firstName, $lastName, $grade, $email, $phone, $hours, $id]);
+            $upd->execute([$firstName, $lastName, $grade, $email ?: null, $phone, $hours, $id]);
 
             $db->commit();
         } catch (Throwable $e) {
@@ -556,7 +583,7 @@ class PeopleController
             'firstName'     => $firstName,
             'lastName'      => $lastName,
             'grade'         => $grade,
-            'email'         => $email,
+            'email'         => $email ?: null,
             'phone'         => $phone,
             'contractHours' => $hours,
             'photo'         => $teacher['photo'],

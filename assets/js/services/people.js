@@ -29,13 +29,21 @@ function validateIdentity(input, others) {
     const errors = {};
     if (text(input.firstName).length < 2) errors.firstName = 'Le prénom est obligatoire (2 caractères minimum).';
     if (text(input.lastName).length < 2) errors.lastName = 'Le nom est obligatoire (2 caractères minimum).';
-    const email = text(input.email).toLowerCase();
-    if (!EMAIL.test(email)) errors.email = "L'adresse e-mail n'est pas valide.";
-    else if (others.some((p) => p.email.toLowerCase() === email)) errors.email = 'Cette adresse e-mail est déjà utilisée.';
+    const email = text(input.email).toLowerCase(); // facultatif : les fiches n'ont pas de compte
+    if (email && !EMAIL.test(email)) errors.email = "L'adresse e-mail n'est pas valide.";
+    else if (email && others.some((p) => (p.email ?? '').toLowerCase() === email)) errors.email = 'Cette adresse e-mail est déjà utilisée.';
     if (text(input.birthPlace).length > 60) errors.birthPlace = 'Lieu de naissance trop long (60 caractères maximum).';
     if (text(input.phone) && !PHONE.test(text(input.phone))) errors.phone = 'Numéro invalide (chiffres et espaces, ex. +237 677 12 34 56).';
     return errors;
 }
+
+const MATRICULE = /^[A-Z0-9][A-Z0-9/-]{2,29}$/;
+/** Matricule saisi par le chef (celui de l'établissement) : 3 à 30 caractères, unique. */
+function matriculeError(matricule, students, ownId) {
+    if (!MATRICULE.test(matricule)) return 'Matricule invalide : 3 à 30 lettres ou chiffres (« - » et « / » acceptés).';
+    return students.some((s) => s.id !== ownId && s.matricule === matricule) ? 'Ce matricule est déjà attribué à un autre étudiant.' : null;
+}
+const withStatus = (s) => ({ ...s, active: s.active !== false });
 
 function fail(errors, message = 'Veuillez corriger les champs signalés.') {
     if (Object.keys(errors).length) throw new ValidationError(message, errors);
@@ -70,25 +78,31 @@ export const ReferenceService = {
 };
 
 export const StudentService = {
-    /** filters : { filiereId, levelId, q } (q = recherche sur nom, prénom, matricule, e-mail). */
-    async list({ filiereId, levelId, q } = {}) {
-        if (!config.USE_MOCK) return request('GET', '/students', { query: { filiereId, levelId, q } });
-        let items = await list('students');
+    /**
+     * filters : { filiereId, levelId, q, status } (q = recherche sur nom, prénom, matricule, e-mail ;
+     * status : 'active' par défaut, 'left' = ont quitté le département, 'all' = tous).
+     */
+    async list({ filiereId, levelId, q, status } = {}) {
+        if (!config.USE_MOCK) return request('GET', '/students', { query: { filiereId, levelId, q, status } });
+        let items = (await list('students')).map(withStatus);
+        if (status === 'left') items = items.filter((s) => !s.active);
+        else if (status !== 'all') items = items.filter((s) => s.active);
         if (filiereId) items = items.filter((s) => s.filiereId === filiereId);
         if (levelId) items = items.filter((s) => s.levelId === levelId);
         if (q) {
             const needle = normalize(q);
-            items = items.filter((s) => normalize(`${s.firstName} ${s.lastName} ${s.matricule} ${s.email}`).includes(needle));
+            items = items.filter((s) => normalize(`${s.firstName} ${s.lastName} ${s.matricule} ${s.email ?? ''}`).includes(needle));
         }
         return items;
     },
     async get(id) {
         if (!config.USE_MOCK) return requestOrNull('GET', `/students/${enc(id)}`);
-        return (await list('students')).find((s) => s.id === id) ?? null;
+        const student = (await list('students')).find((s) => s.id === id);
+        return student ? withStatus(student) : null;
     },
     async count() {
         if (!config.USE_MOCK) return (await request('GET', '/students/count')).count;
-        return (await list('students')).length;
+        return (await list('students')).filter((s) => s.active !== false).length;
     },
 
     /** Date de naissance la plus récente acceptée (15 ans minimum) : sert aussi d'attribut max du formulaire. */
@@ -98,6 +112,9 @@ export const StudentService = {
         if (!config.USE_MOCK) return request('POST', '/students', { body: input });
         const [students, levels, filieres] = await Promise.all([list('students'), list('levels'), list('filieres')]);
         const errors = validateIdentity(input, students);
+        const typed = text(input.matricule).toUpperCase();
+        const matErr = typed ? matriculeError(typed, students, null) : null;
+        if (matErr) errors.matricule = matErr;
         const level = levels.find((l) => l.id === input.levelId);
         if (!level) errors.levelId = 'Choisissez un niveau.';
         validateBirthDate(input.birthDate, errors);
@@ -111,16 +128,16 @@ export const StudentService = {
         const id = nextId('stu', students);
         const student = {
             id,
-            matricule: `${prefix}${String(lastSeq + 1).padStart(3, '0')}`,
+            matricule: typed || `${prefix}${String(lastSeq + 1).padStart(3, '0')}`, // vide : matricule généré
             firstName: text(input.firstName), lastName: text(input.lastName),
             birthDate: input.birthDate, birthPlace: text(input.birthPlace),
-            email: text(input.email).toLowerCase(), phone: text(input.phone),
+            email: text(input.email).toLowerCase() || null, phone: text(input.phone),
             filiereId: level.filiereId, levelId: level.id,
             photo: DEFAULT_PHOTO,
         };
         students.push(student);
         await replaceAll('students', students);
-        return student;
+        return withStatus(student); // statut absent du stockage = actif (comme les fiches d'origine)
     },
 
     async update(id, input) {
@@ -129,20 +146,23 @@ export const StudentService = {
         const student = students.find((s) => s.id === id);
         if (!student) throw new ValidationError('Étudiant introuvable.');
         const errors = validateIdentity(input, students.filter((s) => s.id !== id));
+        const matricule = text(input.matricule).toUpperCase() || student.matricule;
+        const matErr = matricule !== student.matricule ? matriculeError(matricule, students, id) : null;
+        if (matErr) errors.matricule = matErr;
         const level = levels.find((l) => l.id === input.levelId);
         if (!level) errors.levelId = 'Choisissez un niveau.';
         else if (level.id !== student.levelId && grades.some((g) => g.studentId === id)) {
-            errors.levelId = 'Changement de classe impossible : cet étudiant a déjà des notes.';
+            errors.levelId = "Changement de classe impossible : cet étudiant a déjà des notes cette année (le passage en classe supérieure se fait lors du passage à l'année suivante).";
         }
         validateBirthDate(input.birthDate, errors);
         fail(errors);
 
         Object.assign(student, {
-            firstName: text(input.firstName), lastName: text(input.lastName), birthDate: input.birthDate, birthPlace: text(input.birthPlace),
-            email: text(input.email).toLowerCase(), phone: text(input.phone), filiereId: level.filiereId, levelId: level.id,
+            matricule, firstName: text(input.firstName), lastName: text(input.lastName), birthDate: input.birthDate, birthPlace: text(input.birthPlace),
+            email: text(input.email).toLowerCase() || null, phone: text(input.phone), filiereId: level.filiereId, levelId: level.id,
         });
         await replaceAll('students', students);
-        return student;
+        return withStatus(student);
     },
 
     /** Ce que supprimer un étudiant entraîne (affiché dans la confirmation). */
@@ -188,7 +208,7 @@ export const TeacherService = {
         const teacher = {
             id,
             firstName: text(input.firstName), lastName: text(input.lastName), grade: input.grade,
-            email: text(input.email).toLowerCase(), phone: text(input.phone),
+            email: text(input.email).toLowerCase() || null, phone: text(input.phone),
             contractHours: Number(input.contractHours),
             photo: DEFAULT_PHOTO,
         };
@@ -206,7 +226,7 @@ export const TeacherService = {
 
         Object.assign(teacher, {
             firstName: text(input.firstName), lastName: text(input.lastName), grade: input.grade,
-            email: text(input.email).toLowerCase(), phone: text(input.phone), contractHours: Number(input.contractHours),
+            email: text(input.email).toLowerCase() || null, phone: text(input.phone), contractHours: Number(input.contractHours),
         });
         await replaceAll('teachers', teachers);
         return teacher;

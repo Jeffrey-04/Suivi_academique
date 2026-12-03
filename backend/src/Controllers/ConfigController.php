@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Response.php';
+require_once __DIR__ . '/../Academic.php';
 
 /**
  * GET /config (public) : paramètres de l'établissement et de l'année en cours, source unique de vérité pour le frontend
@@ -12,7 +13,7 @@ class ConfigController
 {
     public function show(): void
     {
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $payload = [
             'mode'            => $config['mode'],
             'today'           => $config['simulated_today'] ?: date('Y-m-d'),
@@ -21,6 +22,10 @@ class ConfigController
             'academicYear'    => $config['academic_year'],
             'currentSemester' => $config['current_semester'],
             'semesterStart'   => $config['semester_start'],
+            'semesterEnd'     => $config['semester_end'],
+            'yearStart'       => $config['year_start'],
+            'yearEnd'         => $config['year_end'],
+            'semesters'       => $config['semesters'],
             'reminderDays'    => $config['reminder_days'],
             'institution'     => $config['institution'],
         ];

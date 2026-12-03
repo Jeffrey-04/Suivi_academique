@@ -17,6 +17,7 @@ import { list, replaceAll } from './data.js';
 import { ValidationError } from './errors.js';
 import { idSequence, nextId } from './ids.js';
 import { countSlots, teacherChangeConflict } from './timetable.js';
+import { activeStudents } from './roster.js';
 import { request, requestOrNull } from './api.js';
 
 const enc = encodeURIComponent;
@@ -180,7 +181,7 @@ export const GradeService = {
     async sheet(subjectId) {
         if (!config.USE_MOCK) return requestOrNull('GET', `/subjects/${enc(subjectId)}/grade-sheet`);
         const [subjects, students, grades, levels, filieres, teachers] = await Promise.all([
-            list('subjects'), list('students'), list('grades'), list('levels'), list('filieres'), list('teachers'),
+            list('subjects'), activeStudents(), list('grades'), list('levels'), list('filieres'), list('teachers'),
         ]);
         const subject = subjects.find((s) => s.id === subjectId);
         if (!subject) return null;
@@ -217,7 +218,7 @@ export const GradeService = {
      */
     async saveDrafts({ subjectId, type, entries }, actor) {
         if (!config.USE_MOCK) return request('PUT', `/subjects/${enc(subjectId)}/grades/${enc(type)}`, { body: { entries } });
-        const [subjects, students, grades] = await Promise.all([list('subjects'), list('students'), list('grades')]);
+        const [subjects, students, grades] = await Promise.all([list('subjects'), activeStudents(), list('grades')]);
         const subject = subjects.find((s) => s.id === subjectId);
         if (!subject) throw new ValidationError('Matière introuvable.');
         assertCanGrade(actor);
@@ -252,7 +253,7 @@ export const GradeService = {
             } else {
                 grades.push({
                     id: newId(), studentId, subjectId, type, value, status: 'brouillon',
-                    enteredBy: actor.id, enteredAt: todayISO(), validatedBy: null, validatedAt: null,
+                    academicYear: config.ACADEMIC_YEAR, enteredBy: actor.id, enteredAt: todayISO(), validatedBy: null, validatedAt: null,
                 });
                 saved += 1;
             }
@@ -273,6 +274,39 @@ export const GradeService = {
         drafts.forEach((g) => Object.assign(g, { status: 'validee', validatedBy: actor.id, validatedAt: todayISO() }));
         await replaceAll('grades', grades);
         return { validated: drafts.length };
+    },
+
+    /**
+     * Rouvre une note validée (faute de saisie…) : elle repasse en brouillon et peut être corrigée ; le motif est obligatoire
+     * et la réouverture est inscrite au journal. Les bulletins concernés deviennent « à régénérer ».
+     */
+    async reopen(gradeId, reason, actor) {
+        if (!config.USE_MOCK) return request('POST', `/grades/${enc(gradeId)}/reopen`, { body: { reason } });
+        assertCanGrade(actor);
+        const [grades, log] = await Promise.all([list('grades'), list('gradeReopenings')]);
+        const grade = grades.find((g) => g.id === gradeId);
+        if (!grade) throw new ValidationError('Note introuvable.');
+        if (grade.status !== 'validee') throw new ValidationError("Cette note n'est pas validée : elle reste modifiable.");
+        const why = text(reason);
+        if (why.length < 5 || why.length > 200) throw new ValidationError('Veuillez corriger les champs signalés.', { reason: 'Indiquez le motif de la réouverture (5 à 200 caractères).' });
+        const clock = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        log.push({
+            gradeId: grade.id, academicYear: grade.academicYear, studentId: grade.studentId, subjectId: grade.subjectId, type: grade.type, value: grade.value,
+            reason: why, reopenedAt: `${todayISO()}T${p(clock.getHours())}:${p(clock.getMinutes())}:${p(clock.getSeconds())}`,
+        });
+        Object.assign(grade, { status: 'brouillon', validatedBy: null, validatedAt: null });
+        await Promise.all([replaceAll('grades', grades), replaceAll('gradeReopenings', log)]);
+        const { id, studentId, subjectId, type, academicYear, value, status, enteredBy, enteredAt, validatedBy, validatedAt } = grade;
+        return { id, studentId, subjectId, type, academicYear, value, status, enteredBy, enteredAt, validatedBy, validatedAt };
+    },
+
+    /** Journal des réouvertures (filtre facultatif par matière), du plus récent au plus ancien. */
+    async reopenings({ subjectId } = {}) {
+        if (!config.USE_MOCK) return request('GET', '/grades/reopenings', { query: { subjectId } });
+        return (await list('gradeReopenings'))
+            .filter((r) => !subjectId || r.subjectId === subjectId)
+            .sort((a, b) => b.reopenedAt.localeCompare(a.reopenedAt));
     },
 
     /** Notes validées d'un étudiant, de la plus récente à la plus ancienne, avec matière et enseignant. */
@@ -307,7 +341,7 @@ export const BULLETIN_STATUS = {
 
 async function loadBulletinContext(semester) {
     const [students, subjects, grades, bulletins, levels, filieres, users, units, rattrapageOpen] = await Promise.all([
-        list('students'), list('subjects'), list('grades'), list('bulletins'), list('levels'), list('filieres'), list('users'), list('units'),
+        activeStudents(), list('subjects'), list('grades'), list('bulletins'), list('levels'), list('filieres'), list('users'), list('units'),
         EventService.rattrapageOpen(),
     ]);
     return { students, subjects, grades, bulletins, levels, filieres, users, units, rattrapageOpen, semester };
@@ -441,6 +475,12 @@ export const BulletinService = {
 };
 
 /** Assemble le document d'un bulletin : instantané + identité, classe, signataire et barème. */
+/** Document d'un bulletin archivé (année close) : même gabarit, classe de l'étudiant cette année-là. */
+export async function archivedDocumentOf(archive, student) {
+    const [levels, filieres, users] = await Promise.all([list('levels'), list('filieres'), list('users')]);
+    return documentOf({ levels, filieres, users }, { student: { ...student, levelId: archive.levelId ?? student.levelId }, bulletin: archive.data, status: 'generated' });
+}
+
 function documentOf(ctx, row) {
     const level = ctx.levels.find((l) => l.id === row.student.levelId);
     const filiere = ctx.filieres.find((f) => f.id === level.filiereId);

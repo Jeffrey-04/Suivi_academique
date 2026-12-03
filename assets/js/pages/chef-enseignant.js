@@ -33,7 +33,7 @@ function profileCard(teacher, subjectCount) {
           </div>
         </div>
         <dl class="profile-facts">
-          ${fact('Adresse e-mail', `<a href="mailto:${esc(teacher.email)}">${esc(teacher.email)}</a>`)}
+          ${fact('Adresse e-mail', teacher.email ? `<a href="mailto:${esc(teacher.email)}">${esc(teacher.email)}</a>` : '—')}
           ${fact('Téléphone', teacher.phone ? `<a href="tel:${esc(teacher.phone.replace(/\s/g, ''))}">${esc(teacher.phone)}</a>` : '—')}
           ${fact('Volume horaire dû', `${formatNumber(teacher.contractHours)} h par semestre`)}
           ${fact('Matières attribuées', formatNumber(subjectCount))}

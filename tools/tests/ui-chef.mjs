@@ -2,7 +2,7 @@
 // emploi du temps (confirmer, absence, annuler, créneaux), calendrier, profil.
 import { assert, reseed, session } from './lib.mjs';
 reseed();
-const t = await session('chef', 9472); const { b, ok, text, count, click, modalReady, modalClosed, lastToast, submitModal, confirmModal, closeModal } = t;
+const t = await session('chef', 9472); const { b, ok, text, count, click, submit, modalReady, modalClosed, lastToast, submitModal, confirmModal, closeModal } = t;
 let failed = false;
 try {
   await t.desktop(); await b.login('chef@dept-info.demo');
@@ -90,9 +90,38 @@ try {
   assert.match(await text('.table-pagination-info'), /sur 59/); ok('créneau créé (59 créneaux)');
   await b.setVal('#filter-teacher', 'tea-005'); await b.sleep(500); assert.ok((await count('#content tbody tr')) >= 3); ok('filtre par enseignant');
 
+  // ---- Saisie des notes : réouverture d'une note validée (motif obligatoire, journal)
+  await b.go('pages/chef/saisie-notes.html?subject=sub-043&type=EXAMEN'); await b.ready(); await b.until(`!!document.querySelector('[data-reopen]')`, 'bouton Rouvrir');
+  await click('[data-reopen]'); await modalReady(); await submitModal(); await b.until(`!!document.querySelector('.modal.show .form-feedback-custom')`, 'motif exigé');
+  await fill({ reason: 'Erreur de report de la copie' }); await submitModal(); await modalClosed(); await toastWith('/Note rouverte/', 'réouverture'); await b.sleep(500);
+  assert.equal(await count('.grade-input:not([disabled])'), 1); assert.match(await text('#reopenings'), /Erreur de report de la copie/); ok('note validée rouverte avec motif, inscrite au journal, de nouveau modifiable');
+
   // ---- Fiche enseignant : emploi du temps de l'enseignant
   await b.go('pages/chef/enseignant.html?id=tea-005'); await b.ready(); await b.sleep(600);
   assert.match(await text('#content'), /Emploi du temps/); assert.match(await text('#content'), /Samedi/); ok('fiche enseignant : son emploi du temps hebdomadaire');
+
+  // ---- Filières et classes : création d'une filière, d'une classe, puis d'un étudiant sans e-mail avec matricule
+  await b.go('pages/chef/structure.html'); await b.ready(); await b.sleep(500);
+  assert.match(await text('#page-subtitle'), /3 filières · 9 classes · 18 unités/); ok('structure : 3 filières, 9 classes, 18 UE');
+  await click('#btn-add-filiere'); await modalReady(); await fill({ code: 'gl', name: 'Doublon' }); await submitModal();
+  await b.until(`!!document.querySelector('.modal.show .form-feedback-custom')`, 'code pris'); assert.match(await text('.modal.show .form-feedback-custom'), /déjà utilisé/); ok('filière : code déjà utilisé refusé');
+  await fill({ code: 'mi', name: 'Mathématiques et Informatique' }); await submitModal(); await modalClosed(); await b.sleep(500);
+  assert.match(await text('#filieres'), /MI · Mathématiques et Informatique/); ok('filière MI créée');
+  await b.ev(`[...document.querySelectorAll('[data-act="add-level"]')].find((x) => x.closest('.card').textContent.includes('MI ·')).click()`); await modalReady();
+  await fill({ name: 'L1' }); await submitModal(); await modalClosed(); await b.sleep(500);
+  assert.match(await text('#page-subtitle'), /4 filières · 10 classes/); ok('classe L1 créée dans la filière MI');
+  await b.ev(`[...document.querySelectorAll('[data-act="delete-filiere"]')].find((x) => x.closest('.card').textContent.includes('MI ·')).click()`); await confirmModal(); await b.sleep(400);
+  assert.match(await lastToast(), /Suppression impossible : cette filière a 1 classe/); ok('suppression d\'une filière qui a des classes refusée');
+  await b.go('pages/chef/etudiants.html'); await b.ready(); await click('#btn-add'); await modalReady();
+  await b.ev(`(()=>{const f=document.querySelector('.modal.show #f-filiere'); f.value=[...f.options].find(o=>/Mathématiques/.test(o.textContent)).value; f.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await b.ev(`(()=>{const l=document.querySelector('.modal.show [name="levelId"]'); l.value=l.options[1].value; l.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await fill({ firstName: 'Awa', lastName: 'Bello', birthDate: '2006-05-01', matricule: 'ub22-mi-001' }); await submitModal(); await modalClosed(); await b.sleep(500);
+  assert.match(await text('#table-body tr.row-flash'), /Bello/); assert.match(await text('#table-body tr.row-flash'), /UB22-MI-001/); ok('étudiant créé sans e-mail, matricule de l\'établissement saisi');
+
+  // ---- Paramètres : année, établissement, passage, archives
+  await b.go('pages/chef/parametres.html'); await b.ready(); await b.sleep(600);
+  assert.match(await text('#year'), /Année universitaire 2026-2027/); assert.match(await text('#rollover'), /Possible à partir du début du semestre 2/); assert.match(await text('#archives'), /Aucune année close/); ok('paramètres : année en cours, passage pas encore possible, aucune archive');
+  await b.setVal('#y-s1End', '2026-08-01'); await submit('[data-form="year"]'); await b.until(`!!document.querySelector('#year .form-feedback-custom')`, 'dates refusées'); ok('dates incohérentes refusées sous le champ');
 
   // ---- Calendrier : création d'un événement (plus de destinataires ni de notification)
   await b.go('pages/chef/calendrier.html'); await b.ready(); await click('#btn-add'); await modalReady();

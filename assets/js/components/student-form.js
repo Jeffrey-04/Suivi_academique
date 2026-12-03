@@ -16,12 +16,13 @@ export async function openStudentForm(student = null) {
 
     const body = `
       <div class="row g-3">
-        ${student ? `<div class="col-12"><span class="form-label-custom">Matricule</span> <span class="badge-table success">${esc(student.matricule)}</span> <span class="stat-hint ms-1">attribué automatiquement</span></div>` : ''}
+        ${inputField({ label: 'Matricule', name: 'matricule', value: student?.matricule ?? '', placeholder: student ? '' : 'Laisser vide pour le générer', attrs: 'maxlength="30" autocapitalize="characters"' })}
+        <div class="col-md-6 d-flex align-items-end"><p class="stat-hint mb-2">Saisissez le matricule de l'établissement ; laissé vide, il est généré automatiquement.</p></div>
         ${inputField({ label: 'Prénom', name: 'firstName', value: student?.firstName, required: true })}
         ${inputField({ label: 'Nom', name: 'lastName', value: student?.lastName, required: true })}
         ${inputField({ label: 'Date de naissance', name: 'birthDate', type: 'date', value: student?.birthDate, required: true, attrs: `max="${StudentService.latestBirthDate()}" min="1940-01-01"` })}
         ${inputField({ label: 'Lieu de naissance', name: 'birthPlace', value: student?.birthPlace, placeholder: 'Ville (figure sur le relevé de notes)', attrs: 'maxlength="60"' })}
-        ${inputField({ label: 'Adresse e-mail', name: 'email', type: 'email', value: student?.email, required: true, placeholder: 'prenom.nom@etu.dept-info.demo' })}
+        ${inputField({ label: 'Adresse e-mail (facultatif)', name: 'email', type: 'email', value: student?.email ?? '', placeholder: 'prenom.nom@exemple.cm' })}
         ${inputField({ label: 'Téléphone', name: 'phone', type: 'tel', value: student?.phone, placeholder: '+237 6XX XX XX XX' })}
         ${selectField({ label: 'Filière', id: 'f-filiere', value: current?.filiereId ?? '', required: true, options: filieres.map((f) => ({ value: f.id, label: f.name })) })}
         ${selectField({ label: 'Niveau', name: 'levelId', value: student?.levelId ?? '', required: true, options: current ? levelOptions(current.filiereId) : [], placeholder: 'Choisir d\'abord une filière' })}

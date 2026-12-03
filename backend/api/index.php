@@ -6,6 +6,8 @@ require_once __DIR__ . '/../src/Router.php';
 require_once __DIR__ . '/../src/Controllers/ConfigController.php';
 require_once __DIR__ . '/../src/Controllers/AuthController.php';
 require_once __DIR__ . '/../src/Controllers/ReferenceController.php';
+require_once __DIR__ . '/../src/Controllers/StructureController.php';
+require_once __DIR__ . '/../src/Controllers/SettingsController.php';
 require_once __DIR__ . '/../src/Controllers/PeopleController.php';
 require_once __DIR__ . '/../src/Controllers/SubjectController.php';
 require_once __DIR__ . '/../src/Controllers/GradeController.php';
@@ -31,6 +33,27 @@ $router->get('/filieres', [ReferenceController::class, 'filieres']);
 $router->get('/levels', [ReferenceController::class, 'levels']);
 $router->get('/classes', [ReferenceController::class, 'classes']);
 $router->get('/units', [ReferenceController::class, 'units']);
+// Structure pédagogique (chef) : filières, classes, unités d'enseignement
+$router->get('/structure', [StructureController::class, 'overview']);
+$router->post('/filieres', [StructureController::class, 'createFiliere']);
+$router->put('/filieres/{id}', [StructureController::class, 'updateFiliere']);
+$router->delete('/filieres/{id}', [StructureController::class, 'deleteFiliere']);
+$router->post('/levels', [StructureController::class, 'createLevel']);
+$router->put('/levels/{id}', [StructureController::class, 'updateLevel']);
+$router->delete('/levels/{id}', [StructureController::class, 'deleteLevel']);
+$router->post('/units', [StructureController::class, 'createUnit']);
+$router->put('/units/{id}', [StructureController::class, 'updateUnit']);
+$router->delete('/units/{id}', [StructureController::class, 'deleteUnit']);
+
+// Paramètres : établissement, année universitaire, passage à l'année suivante, archives
+$router->get('/settings', [SettingsController::class, 'show']);
+$router->put('/settings/identity', [SettingsController::class, 'updateIdentity']);
+$router->get('/academic-years/rollover', [SettingsController::class, 'rolloverPreview']);
+$router->post('/academic-years/rollover', [SettingsController::class, 'rollover']);
+$router->put('/academic-years/{id}', [SettingsController::class, 'updateYear']);
+$router->get('/archives', [SettingsController::class, 'archives']);
+$router->get('/archives/{year}/bulletins/{id}', [SettingsController::class, 'archivedDocument']);
+$router->get('/archives/{year}/bulletins', [SettingsController::class, 'archivedBulletins']);
 
 // ---- 3. Étudiants & Enseignants --------------------------------------------
 $router->get('/students/count', [PeopleController::class, 'countStudents']);
@@ -60,6 +83,8 @@ $router->put('/subjects/{id}', [SubjectController::class, 'updateSubject']);
 $router->delete('/subjects/{id}', [SubjectController::class, 'deleteSubject']);
 
 $router->get('/grades/counts', [GradeController::class, 'countByStatus']);
+$router->get('/grades/reopenings', [GradeController::class, 'reopenings']);
+$router->post('/grades/{id}/reopen', [GradeController::class, 'reopen']);
 $router->get('/grades', [GradeController::class, 'listGrades']);
 $router->get('/students/{id}/grades/history', [GradeController::class, 'studentHistory']);
 

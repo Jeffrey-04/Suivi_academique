@@ -1,7 +1,7 @@
 # Suivi Académique : réglages Apache à la racine du site (frontend + backend dans un seul arbre).
 Options -Indexes
 
-# 1. HTTPS obligatoire (la géolocalisation « Marquer ma présence » l'exige) : désactivé en local
+# 1. HTTPS obligatoire (cookie de session sécurisé) : désactivé en local
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteCond %{HTTPS} off
@@ -34,7 +34,24 @@ Options -Indexes
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Referrer-Policy "same-origin"
-    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=()"
+    Header always set Permissions-Policy "geolocation=(), camera=(), microphone=()"
+</IfModule>
+
+# 5. Navigation fluide : le navigateur garde scripts et styles quelques minutes (puis les revérifie en arrière-plan)
+#    au lieu de les retélécharger à chaque page ; les pages HTML sont toujours revérifiées.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|css)$">
+        Header set Cache-Control "public, max-age=300, stale-while-revalidate=86400"
+    </FilesMatch>
+    <FilesMatch "\.(woff2?|ttf|png|jpe?g|gif|svg|ico|webp)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+    <FilesMatch "\.html$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml
 </IfModule>
 
 ErrorDocument 404 /page-404.html

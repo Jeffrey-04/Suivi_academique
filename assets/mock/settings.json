@@ -1,0 +1,4 @@
+[
+  {"name":"institution","value":{"university":{"fr":"UNIVERSITÉ DE DÉMONSTRATION","en":"DEMONSTRATION UNIVERSITY"},"faculty":{"fr":"FACULTÉ DES SCIENCES ET TECHNIQUES","en":"FACULTY OF SCIENCE AND TECHNOLOGY"},"domain":{"fr":"SCIENCES ET TECHNOLOGIES","en":"SCIENCE AND TECHNOLOGY"},"dean":{"title":{"fr":"Le Chef d'Établissement","en":"The Dean / Director"},"name":"Pr. Marcel Ekani"}}},
+  {"name":"department","value":"Département Informatique"}
+]

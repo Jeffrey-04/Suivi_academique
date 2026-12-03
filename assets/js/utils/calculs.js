@@ -145,6 +145,17 @@ export function sessionHours(session) {
  * Résumé des heures d'un enseignant (objet hoursSummary, voir projet.md §7).
  * Le backend pourra fournir directement cet objet ; les pages ne calculent jamais elles-mêmes.
  */
+/**
+ * Périmètre du bilan d'heures : matières du semestre en cours, séances datées dans le semestre
+ * (même règle que Academic::hoursScope côté serveur). Évite de mélanger S1, S2 et les années passées.
+ */
+export function semesterScope({ subjects, sessions, semester, from, to }) {
+    return {
+        subjects: subjects.filter((s) => (s.semester ?? semester) === semester),
+        sessions: sessions.filter((s) => s.date >= from && s.date <= to),
+    };
+}
+
 export function hoursSummary({ teacher, subjects, sessions, period }) {
     const planned = subjects.filter((s) => s.teacherId === teacher.id).reduce((sum, s) => sum + s.plannedHours, 0);
     const done = sessions

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Calculations.php';
@@ -90,7 +91,7 @@ class StatsController
             ORDER BY l.id
         ')->fetchAll();
 
-        $students = $db->query('SELECT id, level_id FROM students')->fetchAll();
+        $students = $db->query('SELECT id, level_id FROM students WHERE active = 1')->fetchAll();
         $grades = $db->query('SELECT student_id, type, value FROM grades WHERE status = "validee"')->fetchAll();
 
         $result = [];
@@ -147,7 +148,7 @@ class StatsController
     public function departmentResults(array $params, array $body, array $query): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -155,7 +156,7 @@ class StatsController
         // On réutilise la logique de BulletinController pour calculer les résultats en direct
         $rattrapageOpen = (int)Database::scalar("SELECT COUNT(*) FROM events WHERE type = 'rattrapage' AND start > ?", [$todayStr]) > 0;
 
-        $students = $db->query('SELECT id, level_id FROM students')->fetchAll();
+        $students = $db->query('SELECT id, level_id FROM students WHERE active = 1')->fetchAll();
         $subjectsStmt = $db->prepare('SELECT id, code, name, coefficient, level_id, semester, unit_id FROM subjects WHERE semester = ?');
         $subjectsStmt->execute([$semester]);
         $subjects = $subjectsStmt->fetchAll();
@@ -367,7 +368,7 @@ class StatsController
             ORDER BY s.code ASC
         ')->fetchAll();
 
-        $students = $db->query('SELECT id, level_id FROM students')->fetchAll();
+        $students = $db->query('SELECT id, level_id FROM students WHERE active = 1')->fetchAll();
         $grades = $db->query('SELECT subject_id, type, status FROM grades WHERE type != "RATTRAPAGE"')->fetchAll();
 
         $result = [];
@@ -428,7 +429,7 @@ class StatsController
     public function teacherRows(): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $period = "{$config['current_semester']}-{$config['academic_year']}";
         $db = Database::getConnection();
 
@@ -453,7 +454,8 @@ class StatsController
             $tSubjects = array_values(array_filter($subjects, fn($s) => $s['teacherId'] === $t['id']));
             $tSessions = array_values(array_filter($sessions, fn($s) => $s['teacher_id'] === $t['id']));
 
-            $hours = Calculations::hoursSummary($t, $subjects, $sessions, $period);
+            [$semSubjects, $semSessions] = Academic::hoursScope($config, $subjects, $sessions); // semestre en cours
+            $hours = Calculations::hoursSummary($t, $semSubjects, $semSessions, $period);
             $rate = Calculations::presenceRate($tSessions);
             $absences = count(array_filter($tSessions, fn($s) => $s['status'] === 'absent'));
 
@@ -472,7 +474,7 @@ class StatsController
     public function hoursOverview(array $params, array $body, array $query): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $period = "{$config['current_semester']}-{$config['academic_year']}";
         $db = Database::getConnection();
 
@@ -484,8 +486,9 @@ class StatsController
             $teachers[$idx]['contractHours'] = (int)$t['contractHours'];
         }
 
-        $subjects = $db->query('SELECT id, teacher_id, planned_hours FROM subjects')->fetchAll();
+        $subjects = $db->query('SELECT id, teacher_id, planned_hours, semester FROM subjects')->fetchAll();
         $sessions = $db->query('SELECT teacher_id, date, start_time, end_time, status FROM sessions')->fetchAll();
+        [$semSubjects, $semSessions] = Academic::hoursScope($config, $subjects, $sessions); // bilan du semestre en cours
 
         $inPeriod = self::inRange($sessions, $query['from'] ?? null, $query['to'] ?? null);
 
@@ -509,7 +512,7 @@ class StatsController
             $absences = count($ownPeriod) - count($present);
             $rate = $scheduled > 0 ? round(($done / $scheduled) * 100, 1) : null;
 
-            $semester = Calculations::hoursSummary($t, $subjects, $sessions, $period);
+            $semester = Calculations::hoursSummary($t, $semSubjects, $semSessions, $period);
 
             $rows[] = [
                 'teacher'      => $t,
@@ -616,10 +619,11 @@ class StatsController
         $subStmt->execute([$teacherId]);
         $ownSubjects = $subStmt->fetchAll();
 
-        $students = $db->query('SELECT id, level_id FROM students')->fetchAll();
+        $students = $db->query('SELECT id, level_id FROM students WHERE active = 1')->fetchAll();
         $grades = $db->query('SELECT subject_id, type, value, status FROM grades')->fetchAll();
-        $sessionsStmt = $db->prepare("SELECT subject_id, start_time, end_time, status FROM sessions WHERE teacher_id = ? AND status = 'present'");
-        $sessionsStmt->execute([$teacherId]);
+        $config = Academic::config();
+        $sessionsStmt = $db->prepare("SELECT subject_id, start_time, end_time, status FROM sessions WHERE teacher_id = ? AND status = 'present' AND date BETWEEN ? AND ?");
+        $sessionsStmt->execute([$teacherId, $config['year_start'], $config['year_end']]);
         $sessions = $sessionsStmt->fetchAll();
 
         $rows = [];
@@ -696,7 +700,7 @@ class StatsController
         Auth::requireRole('chef');
         $studentId = $params['id'];
 
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $semester = $query['semester'] ?? $config['current_semester'];
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
         $db = Database::getConnection();
@@ -732,7 +736,7 @@ class StatsController
         $unitsStmt->execute([$levelId, $semester]);
         $units = $unitsStmt->fetchAll();
 
-        $classmatesStmt = $db->prepare('SELECT id FROM students WHERE level_id = ?');
+        $classmatesStmt = $db->prepare('SELECT id FROM students WHERE level_id = ? AND active = 1');
         $classmatesStmt->execute([$levelId]);
         $classmates = $classmatesStmt->fetchAll();
         $gradesStmt = $db->prepare('SELECT student_id, subject_id, type, value, status FROM grades WHERE student_id IN (SELECT id FROM students WHERE level_id = ?)');

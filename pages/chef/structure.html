@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Filières et classes - Suivi Académique</title>
+  <link rel="icon" type="image/png" href="../../assets/images/favicon.ico">
+  <link rel="stylesheet" href="../../assets/libs/bootstrap/css/bootstrap.min.css">
+  <link rel="stylesheet" href="../../assets/libs/bootstrap-icons/bootstrap-icons.css">
+  <!-- Police : chargée sans bloquer l'affichage (la page reste utilisable hors ligne, la police se substitue) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"></noscript>
+  <link rel="stylesheet" href="../../assets/css/main.css">
+</head>
+
+<body class="app-loading">
+  <!-- Sidebar, navbar et footer sont injectés par layout.js (initPage) -->
+  <div class="main-wrapper">
+    <main>
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Filières et classes</h1>
+          <p class="page-subtitle" id="page-subtitle">Structure pédagogique du département : filières, classes et unités d'enseignement.</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap align-items-start">
+          <button class="btn-custom btn-custom-primary" type="button" id="btn-add-filiere"><i class="bi bi-plus-lg"></i> Nouvelle filière</button>
+          <button class="btn-custom btn-custom-light" type="button" id="btn-add-level"><i class="bi bi-diagram-3"></i> Nouvelle classe</button>
+        </div>
+      </div>
+
+      <h2 class="section-title">Filières et classes</h2>
+      <div id="filieres">
+        <div class="empty-state" aria-busy="true"><div class="spinner-border spinner-border-sm" role="status"></div><p>Chargement…</p></div>
+      </div>
+
+      <h2 class="section-title">Unités d'enseignement</h2>
+      <div class="table-card-custom">
+        <div class="table-header-control">
+          <div class="table-filter-group">
+            <select class="form-select-custom filter-select" id="filter-class" aria-label="Filtrer par classe"></select>
+            <select class="form-select-custom filter-select" id="filter-semester" aria-label="Filtrer par semestre">
+              <option value="">Tous les semestres</option>
+              <option value="S1">Semestre 1</option>
+              <option value="S2">Semestre 2</option>
+            </select>
+          </div>
+          <button class="btn-custom btn-custom-light" type="button" id="btn-add-unit"><i class="bi bi-plus-lg"></i> Nouvelle UE</button>
+        </div>
+        <div class="table-responsive">
+          <table class="table-custom">
+            <thead><tr><th>Code</th><th>Intitulé</th><th class="d-none d-md-table-cell">Classe</th><th>Semestre</th><th class="d-none d-lg-table-cell">Type</th><th class="d-none d-md-table-cell">Matières</th><th class="text-center">Actions</th></tr></thead>
+            <tbody id="units-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../assets/libs/bootstrap/js/bootstrap.bundle.min.js"></script>
+  <script type="module" src="../../assets/js/pages/chef-structure.js"></script>
+</body>
+</html>

@@ -19,6 +19,11 @@ const PRIVATE = [
   ['GET', '/notifications'], ['GET', '/notifications/unread-count'], ['POST', '/notifications/ntf-9999/read', {}], ['POST', '/notifications/read-all', {}],
   ['GET', '/me/profile'], ['PATCH', '/me/contact', {}], ['PUT', '/me/photo', {}], ['PUT', '/me/password', {}], ['PUT', '/me/settings', {}],
   ['GET', '/stats/teaching-weekly'], ['GET', '/stats/class-averages'], ['GET', '/stats/grade-progress'], ['GET', '/stats/department-results'], ['GET', '/stats/recent-absences'], ['GET', '/stats/hours-progress'], ['GET', '/stats/subject-rows'], ['GET', '/stats/teacher-rows'], ['GET', '/stats/hours-overview'],
+  ['GET', '/structure'], ['POST', '/filieres', {}], ['PUT', '/filieres/fil-999', {}], ['DELETE', '/filieres/fil-999'],
+  ['POST', '/levels', {}], ['PUT', '/levels/lvl-999', {}], ['DELETE', '/levels/lvl-999'], ['POST', '/units', {}], ['PUT', '/units/ue-999', {}], ['DELETE', '/units/ue-999'],
+  ['GET', '/settings'], ['PUT', '/settings/identity', {}], ['PUT', '/academic-years/1999-2000', {}], ['GET', '/academic-years/rollover'], ['POST', '/academic-years/rollover', {}],
+  ['GET', '/archives'], ['GET', '/archives/1999-2000/bulletins'], ['GET', '/archives/1999-2000/bulletins/blt-999'],
+  ['GET', '/grades/reopenings'], ['POST', '/grades/grd-9999/reopen', {}],
   ['GET', '/stats/teachers/tea-005/recent-sessions'], ['GET', '/stats/teachers/tea-005/overview'], ['GET', '/stats/students/stu-018/overview'],
 ];
 const REMOVED = [['GET', '/accounts'], ['PATCH', '/accounts/usr-999', {}], ['POST', '/accounts/usr-999/reset-password', {}], ['GET', '/checkins'], ['POST', '/checkins', {}], ['GET', '/institution/location']];

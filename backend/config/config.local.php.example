@@ -38,7 +38,9 @@ return [
     'cron_token' => '',
 
     // -------------------------------------------------------------------------
-    // Paramètres académiques (renvoyés au frontend : source unique de vérité)
+    // Paramètres académiques : valeurs INITIALES seulement (installation, ou base sans année universitaire).
+    // Ensuite, année, dates des semestres, département et établissement se règlent dans l'application :
+    // Administration → Paramètres. Modifier ces lignes après l'installation n'a plus d'effet.
     // -------------------------------------------------------------------------
     'academic_year'    => '2026-2027',
     'current_semester' => 'S1',
@@ -46,7 +48,7 @@ return [
     'department'       => 'Département Informatique',
 
     // -------------------------------------------------------------------------
-    // Établissement (imprimé sur les relevés de notes) : REMPLACEZ les valeurs fictives de démonstration.
+    // Établissement (imprimé sur les relevés de notes) : valeurs initiales, modifiables ensuite dans Paramètres.
     // -------------------------------------------------------------------------
     // 'institution' => [
     //     'university' => ['fr' => 'UNIVERSITÉ DE …', 'en' => 'UNIVERSITY OF …'],

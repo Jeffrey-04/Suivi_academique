@@ -23,9 +23,15 @@
           <h1 class="page-title">Bulletins</h1>
           <p class="page-subtitle" id="page-subtitle"></p>
         </div>
-        <button class="btn-custom btn-custom-primary" type="button" id="btn-generate" disabled>
-          <i class="bi bi-file-earmark-plus"></i> <span>Générer les bulletins prêts</span>
-        </button>
+        <div class="d-flex gap-2 flex-wrap align-items-start">
+          <select class="form-select-custom filter-select" id="filter-semester" aria-label="Semestre">
+            <option value="S1">Semestre 1</option>
+            <option value="S2">Semestre 2</option>
+          </select>
+          <button class="btn-custom btn-custom-primary" type="button" id="btn-generate" disabled>
+            <i class="bi bi-file-earmark-plus"></i> <span>Générer les bulletins prêts</span>
+          </button>
+        </div>
       </div>
 
       <div class="row g-4 mb-4" id="kpis"></div>

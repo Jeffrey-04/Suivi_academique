@@ -9,4 +9,6 @@ export { TimetableService, WEEKDAYS, OCCURRENCE_STATUS, weekdayOf } from './time
 export { AccountService, CALENDAR_VIEWS, DEFAULT_PHOTO, PASSWORD_MIN, resolveSettings } from './accounts.js';
 export { EventService, NotificationService, academicYearBounds } from './calendar.js';
 export { StatsService } from './stats.js';
+export { StructureService, LEVEL_NAMES, UNIT_TYPES } from './structure.js';
+export { SettingsService, DECISIONS, IDENTITY_FIELDS } from './settings.js';
 export { resetDemoData } from './data.js';

@@ -98,6 +98,52 @@ await step('event delete', 'chef', 'DELETE', '/events/evt-016', undefined, async
 await step('me/settings', 'chef', 'PUT', '/me/settings', { reminders: ['1'], calendarView: 'agenda', sidebarCollapsed: true }, () => M.AccountService.updateSettings('usr-chef', { reminders: ['1'], calendarView: 'agenda', sidebarCollapsed: true }, A.chef));
 await step('me/contact', 'chef', 'PATCH', '/me/contact', { email: 'chef@dept-info.demo' }, () => M.AccountService.updateContact('usr-chef', { email: 'chef@dept-info.demo' }, A.chef));
 await step('me/profile après modifs', 'chef', 'GET', '/me/profile', undefined, () => M.AccountService.profile('usr-chef'));
+// 9. Structure : filière → classe → UE → étudiant sans e-mail avec matricule saisi
+const fil = await step('filière create', 'chef', 'POST', '/filieres', { code: 'mi', name: 'Mathématiques et Informatique' }, () => M.StructureService.createFiliere({ code: 'mi', name: 'Mathématiques et Informatique' }));
+await step('filière update', 'chef', 'PUT', `/filieres/${fil.id}`, { code: 'MIA', name: 'Mathématiques, Informatique et Applications' }, () => M.StructureService.updateFiliere(fil.id, { code: 'MIA', name: 'Mathématiques, Informatique et Applications' }));
+const lvl = await step('classe create', 'chef', 'POST', '/levels', { filiereId: fil.id, name: 'l1' }, () => M.StructureService.createLevel({ filiereId: fil.id, name: 'l1' }));
+await step('classe update (vide : modifiable)', 'chef', 'PUT', `/levels/${lvl.id}`, { filiereId: fil.id, name: 'L2' }, () => M.StructureService.updateLevel(lvl.id, { filiereId: fil.id, name: 'L2' }));
+const ue = { code: 'ue1mia2', name: 'Mathématiques fondamentales', type: 'UEF', levelId: lvl.id, semester: 'S1' };
+const unit = await step('UE create', 'chef', 'POST', '/units', ue, () => M.StructureService.createUnit(ue));
+await step('UE update', 'chef', 'PUT', `/units/${unit.id}`, { ...ue, semester: 'S2', type: 'UEC' }, () => M.StructureService.updateUnit(unit.id, { ...ue, semester: 'S2', type: 'UEC' }));
+const nst = { firstName: 'Awa', lastName: 'Bello', birthDate: '2006-05-01', levelId: lvl.id, matricule: 'ub22-mia-001', email: '' };
+await step('étudiant sans e-mail, matricule saisi', 'chef', 'POST', '/students', nst, () => M.StudentService.create(nst));
+await step('étudiant matricule généré', 'chef', 'POST', '/students', { ...nst, matricule: '', lastName: 'Ndam' }, () => M.StudentService.create({ ...nst, matricule: '', lastName: 'Ndam' }));
+await step('structure overview', 'chef', 'GET', '/structure', undefined, () => M.StructureService.overview());
+const ueGone = await call('chef', 'DELETE', `/units/${unit.id}`); await M.StructureService.removeUnit(unit.id);
+ueGone.status === 204 ? pass++ : (fail++, out.push(`✗ UE delete : ${ueGone.status}`));
+// 10. Réouverture d'une note validée
+const toReopen = (await M.GradeService.list({ status: 'validee' }))[0];
+await step('note rouverte', 'chef', 'POST', `/grades/${toReopen.id}/reopen`, { reason: 'Erreur de report de la copie' }, () => M.GradeService.reopen(toReopen.id, 'Erreur de report de la copie', A.chef));
+await step('journal des réouvertures', 'chef', 'GET', '/grades/reopenings', undefined, () => M.GradeService.reopenings(), ['reopenedAt']);
+await step('feuille après réouverture', 'chef', 'GET', `/subjects/${toReopen.subjectId}/grade-sheet`, undefined, () => M.GradeService.sheet(toReopen.subjectId));
+// 11. Paramètres : établissement, dates (le semestre 2 commence : passage autorisé)
+const identity = { department: 'Département de Mathématiques', universityFr: 'UNIVERSITÉ TEST', universityEn: 'TEST UNIVERSITY', facultyFr: 'FACULTÉ X', facultyEn: 'FACULTY X', domainFr: 'SCIENCES', domainEn: 'SCIENCE', deanTitleFr: 'Le Doyen', deanTitleEn: 'The Dean', deanName: 'Pr. Test' };
+await step('identité de l\'établissement', 'chef', 'PUT', '/settings/identity', identity, () => M.SettingsService.updateIdentity(identity));
+const dates = { s1Start: '2026-09-14', s1End: '2027-01-15', s2Start: '2027-01-18', s2End: '2027-07-31' };
+await step('dates de l\'année (S2 commencé)', 'chef', 'PUT', '/academic-years/2026-2027', dates, () => M.SettingsService.updateYear('2026-2027', dates));
+await step('heures : semestre 2 (vide)', 'chef', 'GET', '/teachers/tea-005/hours', undefined, () => M.HoursService.summary('tea-005'));
+// 12. Passage à l'année suivante
+const preview = await step('passage : proposition', 'chef', 'GET', '/academic-years/rollover', undefined, () => M.SettingsService.rolloverPreview());
+const decisions = preview.students.map((st) => ({ studentId: st.id, action: st.action, levelId: st.targetLevelId }));
+const rollBody = { ...preview.nextYear, decisions, copyTimetable: true };
+await step('passage à l\'année suivante', 'chef', 'POST', '/academic-years/rollover', rollBody, () => M.SettingsService.rollover(rollBody));
+await step('archives', 'chef', 'GET', '/archives', undefined, () => M.SettingsService.archives());
+const archived = await step('bulletins archivés S1', 'chef', 'GET', '/archives/2026-2027/bulletins?semester=S1', undefined, () => M.SettingsService.archivedBulletins('2026-2027', { semester: 'S1' }));
+await step('bulletin archivé (document)', 'chef', 'GET', `/archives/2026-2027/bulletins/${archived[0].id}`, undefined, () => M.SettingsService.archivedDocument('2026-2027', archived[0].id));
+await step('paramètres après passage', 'chef', 'GET', '/settings', undefined, () => M.SettingsService.get());
+await step('étudiants partis', 'chef', 'GET', '/students?status=left', undefined, () => M.StudentService.list({ status: 'left' }));
+await step('étudiants actifs', 'chef', 'GET', '/students', undefined, () => M.StudentService.list());
+await step('notes de la nouvelle année (vide)', 'chef', 'GET', '/grades', undefined, () => M.GradeService.list());
+// Créneaux reconduits : comparés sans leur identifiant (un créneau supprimé plus haut décale les numéros : le compteur de
+// l'API ne réutilise jamais un numéro, le mode simulé si)
+{
+  const strip = (rows) => rows.map(({ id, ...rest }) => JSON.stringify(rest)).sort();
+  const api = (await call('chef', 'GET', '/timetable/slots')).json; const mock = await M.TimetableService.slots();
+  const same = api.length === mock.length && JSON.stringify(strip(api)) === JSON.stringify(strip(mock));
+  same ? pass++ : (fail++, out.push(`✗ emploi du temps reconduit : API ${api.length} créneaux, simulé ${mock.length}`));
+}
+await step('bulletins de la nouvelle année', 'chef', 'GET', '/bulletins/overview', undefined, () => M.BulletinService.overview());
 // 8. Suppressions
 await step('student remove-impact', 'chef', 'GET', '/students/stu-055/removal-impact', undefined, () => M.StudentService.removalImpact('stu-055'));
 const del = await call('chef', 'DELETE', '/students/stu-055'); await M.StudentService.remove('stu-055');

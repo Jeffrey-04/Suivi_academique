@@ -81,6 +81,53 @@ function renderNotification(n, calendarHref) {
           </a>`;
 }
 
+const calendarHrefOf = (role) => {
+    const item = MENUS[role].flatMap((s) => s.items).find((i) => i.id === 'calendar');
+    return item ? hrefOf(item) : '#';
+};
+const notificationList = (notifications, calendarHref) => (notifications.length
+    ? notifications.map((n) => renderNotification(n, calendarHref)).join('')
+    : '<div class="empty-state"><i class="bi bi-bell-slash"></i><p>Aucune notification.</p></div>');
+
+// Cloche : affichée tout de suite avec les dernières notifications connues, puis mise à jour (navigation fluide)
+const BELL_CACHE = 'school:bell';
+const readBell = () => { try { return JSON.parse(sessionStorage.getItem(BELL_CACHE) ?? 'null') ?? { notifications: [], unread: 0 }; } catch { return { notifications: [], unread: 0 }; } };
+const writeBell = (bell) => { try { sessionStorage.setItem(BELL_CACHE, JSON.stringify(bell)); } catch { /* cache facultatif */ } };
+
+function updateBell(role, { notifications, unread }) {
+    const list = document.getElementById('notification-list');
+    if (list) list.innerHTML = notificationList(notifications, calendarHrefOf(role));
+    const button = document.getElementById('btn-notifications');
+    const badge = document.getElementById('notification-badge');
+    if (unread && !badge && button) button.insertAdjacentHTML('beforeend', '<span class="navbar-action-badge" id="notification-badge"></span>');
+    if (!unread) badge?.remove();
+}
+
+async function refreshBell(role, user) {
+    try {
+        if (config.USE_MOCK) await NotificationService.syncReminders(user); // avec le backend : tâche planifiée côté serveur
+        const [notifications, unread] = await Promise.all([NotificationService.listForUser(user.id, 5), NotificationService.unreadCount(user.id)]);
+        writeBell({ notifications, unread });
+        updateBell(role, { notifications, unread });
+    } catch (error) {
+        console.error(error); // la cloche n'est pas vitale : la page reste utilisable
+    }
+}
+
+/**
+ * Préchargement des pages du menu au survol (navigateurs compatibles, règles de spéculation) :
+ * la page suivante est prête quand on clique, la navigation paraît instantanée.
+ */
+function enableSpeculation() {
+    if (!HTMLScriptElement.supports?.('speculationrules') || document.getElementById('speculation-rules')) return;
+    const rules = { prerender: [{ where: { selector_matches: '.sidebar-menu-link:not(.is-soon), .dropdown-menu-quick-action .dropdown-item' }, eagerness: 'moderate' }] };
+    const script = document.createElement('script');
+    script.type = 'speculationrules';
+    script.id = 'speculation-rules';
+    script.textContent = JSON.stringify(rules);
+    document.head.append(script);
+}
+
 export function renderNavbar({ role, user, notifications, unread, page }) {
     const quick = QUICK_ACTIONS[role];
     const quickMenu = quick.length ? `
@@ -95,11 +142,8 @@ export function renderNavbar({ role, user, notifications, unread, page }) {
           </ul>
         </div>` : '';
 
-    const calendarItem = MENUS[role].flatMap((s) => s.items).find((i) => i.id === 'calendar');
-    const calendarHref = calendarItem ? hrefOf(calendarItem) : '#';
-    const list = notifications.length
-        ? notifications.map((n) => renderNotification(n, calendarHref)).join('')
-        : '<div class="empty-state"><i class="bi bi-bell-slash"></i><p>Aucune notification.</p></div>';
+    const calendarHref = calendarHrefOf(role);
+    const list = notificationList(notifications, calendarHref);
 
     return `
     <header class="navbar-custom">
@@ -278,18 +322,8 @@ export async function initPage({ role, page }) {
         const user = await requireRole(role);
         if (!user) return null; // redirection en cours : la page reste masquée (évite un flash de contenu)
 
-        // Les notifications ne sont pas vitales : si elles échouent, la page s'affiche quand même avec une cloche vide
-        let notifications = [];
-        let unread = 0;
-        try {
-            if (config.USE_MOCK) await NotificationService.syncReminders(user); // avec le backend : tâche planifiée côté serveur
-            [notifications, unread] = await Promise.all([
-                NotificationService.listForUser(user.id, 5),
-                NotificationService.unreadCount(user.id),
-            ]);
-        } catch (error) {
-            console.error(error);
-        }
+        // Les notifications ne retardent pas l'affichage : dernières connues d'abord, mises à jour juste après
+        const { notifications, unread } = readBell();
         document.body.insertAdjacentHTML('afterbegin', renderSidebar({ role, user, page }));
         wrapper.insertAdjacentHTML('afterbegin', renderNavbar({ role, user, notifications, unread, page }));
         wrapper.insertAdjacentHTML('beforeend', renderFooter());
@@ -297,6 +331,8 @@ export async function initPage({ role, page }) {
         bindLayout({ user });
         document.body.classList.remove('app-loading');
         if (typeof bootstrap !== 'undefined') showQueuedToasts();
+        refreshBell(role, user);
+        enableSpeculation();
         return { user, role };
     } catch (error) {
         console.error(error);

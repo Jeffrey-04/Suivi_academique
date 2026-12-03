@@ -10,7 +10,8 @@
 
 import { initPage } from '../layout.js';
 import { GRADE_TYPES, GradeService, ReferenceService, SubjectService, ValidationError } from '../services/index.js';
-import { confirmDialog, toast } from '../utils/dialogs.js';
+import { confirmDialog, openFormModal, toast } from '../utils/dialogs.js';
+import { inputField } from '../components/fields.js';
 import { esc, formatGrade, formatNumber } from '../utils/format.js';
 import { applyDynamicWidths, emptyState, errorState, progressList, userCell } from '../utils/ui.js';
 
@@ -104,7 +105,7 @@ if (ctx) {
               ${showExam ? `<td>${row.exam ? formatGrade(row.exam.value) : '—'}</td>` : ''}
               <td>
                 <div class="grade-field" data-field>
-                  <input type="number" class="form-control-custom grade-input" data-student="${esc(row.student.id)}" value="${esc(value)}"
+                  <input type="number" class="form-control-custom grade-input" data-student="${esc(row.student.id)}" data-grade="${esc(grade?.id ?? '')}" value="${esc(value)}"
                     min="0" max="20" step="0.01" inputmode="decimal" placeholder="—" ${locked ? 'disabled' : ''}
                     aria-label="Note de ${esc(row.student.firstName)} ${esc(row.student.lastName)}">
                   <span class="grade-suffix">/ 20</span>
@@ -138,7 +139,9 @@ if (ctx) {
               </div>
             </div>
           </div>
-          <p class="stat-hint">Saisissez une note entre 0 et 20 (deux décimales au maximum) ; laissez vide pour un étudiant absent ou sans note. Touche Entrée : étudiant suivant.</p>`;
+          <p class="stat-hint">Saisissez une note entre 0 et 20 (deux décimales au maximum) ; laissez vide pour un étudiant absent ou sans note. Touche Entrée : étudiant suivant. Une note validée peut être rouverte (bouton « Rouvrir », motif obligatoire) pour corriger une erreur.</p>
+          <div id="reopenings"></div>`;
+        loadReopenings();
         initial = new Map(editable().map((i) => [i.dataset.student, i.value.trim()]));
         refreshState();
     }
@@ -157,7 +160,11 @@ if (ctx) {
             const dirty = !locked && isDirty(input);
             const has = input.value.trim() !== '';
             tr.classList.toggle('is-dirty', dirty);
-            if (locked) { validated += 1; status.innerHTML = '<span class="badge-table success"><i class="bi bi-lock-fill"></i> Validée</span>'; }
+            if (locked) {
+                validated += 1;
+                status.innerHTML = `<span class="badge-table success"><i class="bi bi-lock-fill"></i> Validée</span>
+                  <button type="button" class="btn-table-action ms-1" data-reopen="${esc(input.dataset.grade)}" aria-label="Rouvrir la note de ${esc(row.student.firstName)} ${esc(row.student.lastName)}"><i class="bi bi-unlock"></i> Rouvrir</button>`;
+            }
             else if (dirty) { if (has) typed += 1; status.innerHTML = '<span class="badge-table pending">Modifiée</span>'; }
             else if (has) { drafts += 1; status.innerHTML = '<span class="badge-table pending">Brouillon</span>'; }
             else status.innerHTML = '<span class="badge-table neutral">Non saisie</span>';
@@ -268,7 +275,45 @@ if (ctx) {
     document.addEventListener('click', (e) => {
         if (e.target.closest('#btn-save')) onSave();
         else if (e.target.closest('#btn-validate')) onValidate();
+        else if (e.target.closest('[data-reopen]')) onReopen(e.target.closest('[data-reopen]').dataset.reopen);
     });
+
+    /** Rouvre une note validée (motif obligatoire, inscrit au journal) : elle redevient un brouillon corrigeable. */
+    async function onReopen(gradeId) {
+        if (!gradeId) return;
+        if (dirtyCount() && !await confirmLeave()) return;
+        const row = sheet.rows.find((r) => gradeOf(r)?.id === gradeId);
+        const reopened = await openFormModal({
+            title: 'Rouvrir une note validée',
+            submitLabel: 'Rouvrir la note',
+            body: `<p class="mb-3">${esc(row ? `${row.student.firstName} ${row.student.lastName}` : '')} · ${esc(GRADE_TYPES[state.type])} : <strong>${esc(formatGrade(gradeOf(row)?.value))} / 20</strong>.
+                     La note redevient un brouillon : elle sort des moyennes jusqu'à sa nouvelle validation, et les bulletins concernés seront à régénérer.</p>
+                   <div class="row">${inputField({ label: 'Motif de la réouverture', name: 'reason', required: true, col: 'col-12', attrs: 'maxlength="200"', placeholder: 'Ex. erreur de report de la copie' })}</div>`,
+            onSubmit: (values) => GradeService.reopen(gradeId, values.reason, actor),
+        });
+        if (!reopened) return;
+        toast('Note rouverte : corrigez-la puis validez-la de nouveau.');
+        await loadSheet({ keepType: true });
+    }
+
+    /** Journal des réouvertures de la matière (contrôle). */
+    async function loadReopenings() {
+        const box = $('reopenings');
+        if (!box) return;
+        try {
+            const log = await GradeService.reopenings({ subjectId: state.subjectId });
+            if (!log.length) { box.innerHTML = ''; return; }
+            const nameOf = (id) => { const r = sheet.rows.find((x) => x.student.id === id); return r ? `${r.student.firstName} ${r.student.lastName}` : id; };
+            box.innerHTML = `
+              <div class="card mt-3">
+                <div class="card-header"><h3 class="card-title">Notes rouvertes (${formatNumber(log.length)})</h3></div>
+                <ul class="app-modal-details mb-0">${log.map((r) => `<li>${esc(r.reopenedAt.slice(0, 10).split('-').reverse().join('/'))} · ${esc(nameOf(r.studentId))} · ${esc(GRADE_TYPES[r.type])} ${esc(formatGrade(r.value))} / 20 — ${esc(r.reason)}</li>`).join('')}</ul>
+              </div>`;
+        } catch (error) {
+            console.error(error);
+            box.innerHTML = '';
+        }
+    }
 
     $('type-buttons').addEventListener('click', async (e) => {
         const button = e.target.closest('[data-type]');

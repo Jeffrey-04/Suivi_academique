@@ -6,7 +6,7 @@
  */
 
 import { config, url } from '../config.js';
-import { BulletinService } from '../services/index.js';
+import { BulletinService, SettingsService } from '../services/index.js';
 import { downloadBulletinPdf } from '../utils/bulletin-pdf.js';
 import { toast } from '../utils/dialogs.js';
 import { esc, formatDate, fullName } from '../utils/format.js';
@@ -16,9 +16,10 @@ import { mountBulletinSheet } from './bulletin-view.js';
 const $ = (id) => document.getElementById(id);
 
 /**
- * @param {{ studentId: string|null, actor: object, listUrl?: string }} options
+ * @param {{ studentId: string|null, actor: object, listUrl?: string, semester?: string, archive?: { year: string, id: string } }} options
+ * semester : S1 ou S2 de l'année active (défaut : semestre en cours) ; archive : bulletin d'une année close (lecture seule).
  */
-export async function initBulletinPage({ studentId, actor, listUrl }) {
+export async function initBulletinPage({ studentId, actor, listUrl, semester = config.CURRENT_SEMESTER, archive = null }) {
     let detail = null;
     let stopFit = null;
 
@@ -66,7 +67,12 @@ export async function initBulletinPage({ studentId, actor, listUrl }) {
     async function load() {
         $('content').innerHTML = '<div class="empty-state" aria-busy="true"><div class="spinner-border spinner-border-sm" role="status"></div><p>Chargement…</p></div>';
         try {
-            detail = studentId ? await BulletinService.detail(studentId) : null;
+            if (archive) {
+                const doc = await SettingsService.archivedDocument(archive.year, archive.id);
+                detail = doc ? { document: doc, student: doc.student, cls: doc.cls, status: 'generated' } : null;
+            } else {
+                detail = studentId ? await BulletinService.detail(studentId, semester) : null;
+            }
             if (!detail) {
                 $('page-title').textContent = 'Étudiant introuvable';
                 $('page-subtitle').textContent = '';
@@ -77,7 +83,9 @@ export async function initBulletinPage({ studentId, actor, listUrl }) {
             const name = fullName(detail.student);
             document.title = `Bulletin de ${name} - Suivi Académique`;
             $('page-title').textContent = `Bulletin de ${name}`;
-            $('page-subtitle').textContent = `${detail.cls.label} · semestre ${config.CURRENT_SEMESTER} ${config.ACADEMIC_YEAR}`;
+            $('page-subtitle').textContent = archive
+                ? `${detail.cls.label} · semestre ${detail.document.semester} ${archive.year} · archives (lecture seule)`
+                : `${detail.cls.label} · semestre ${semester} ${config.ACADEMIC_YEAR}`;
             if (detail.document) renderDocument(); else renderState();
         } catch (error) {
             console.error(error);
@@ -89,7 +97,7 @@ export async function initBulletinPage({ studentId, actor, listUrl }) {
         const button = $('btn-generate-inline') ?? $('btn-generate');
         button.disabled = true;
         try {
-            await BulletinService.generate({ studentIds: [studentId] }, actor);
+            await BulletinService.generate({ studentIds: [studentId], semester }, actor);
             toast(`Bulletin de ${fullName(detail.student)} ${detail.document ? 'régénéré' : 'généré'}.`);
             await load();
         } catch (error) {

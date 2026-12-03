@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -49,15 +50,15 @@ class SessionController
 
         $date = trim((string)($input['date'] ?? ''));
         $todayStr = $config['simulated_today'] ?: date('Y-m-d');
-        $semStart = $config['semester_start'];
+        $yearStart = $config['year_start']; // une séance oubliée du S1 peut encore être saisie au S2
 
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || strtotime($date) === false) {
             $errors['date'] = 'Indiquez la date de la séance.';
         } elseif ($date > $todayStr) {
             $errors['date'] = 'Une séance ne peut pas être enregistrée dans le futur.';
-        } elseif ($date < $semStart) {
-            $semFormatted = date('d/m/Y', strtotime($semStart));
-            $errors['date'] = "Date antérieure au début du semestre ($semFormatted).";
+        } elseif ($date < $yearStart) {
+            $yearFormatted = date('d/m/Y', strtotime($yearStart));
+            $errors['date'] = "Date antérieure au début de l'année universitaire ($yearFormatted).";
         }
 
         $start = trim((string)($input['startTime'] ?? ''));
@@ -402,7 +403,7 @@ class SessionController
     public function declareSession(array $params, array $body): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $val = self::validateSession($body, $db, $config);
@@ -417,7 +418,7 @@ class SessionController
     public function recordAbsence(array $params, array $body): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $val = self::validateSession($body, $db, $config);
@@ -433,7 +434,7 @@ class SessionController
     {
         Auth::requireRole('chef');
         $id = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $stmt = $db->prepare('SELECT * FROM sessions WHERE id = ?');
@@ -507,7 +508,7 @@ class SessionController
     {
         Auth::requireRole('chef');
         $teacherId = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $period = "{$config['current_semester']}-{$config['academic_year']}";
         $db = Database::getConnection();
 
@@ -518,12 +519,13 @@ class SessionController
             Response::json(['message' => 'Enseignant introuvable.'], 404);
         }
 
-        $subjectsStmt = $db->prepare('SELECT id, teacher_id, planned_hours FROM subjects WHERE teacher_id = ?');
+        $subjectsStmt = $db->prepare('SELECT id, teacher_id, planned_hours, semester FROM subjects WHERE teacher_id = ?');
         $subjectsStmt->execute([$teacherId]);
         $subjects = $subjectsStmt->fetchAll();
-        $sessionsStmt = $db->prepare('SELECT id, teacher_id, start_time, end_time, status FROM sessions WHERE teacher_id = ?');
+        $sessionsStmt = $db->prepare('SELECT id, teacher_id, date, start_time, end_time, status FROM sessions WHERE teacher_id = ?');
         $sessionsStmt->execute([$teacherId]);
         $sessions = $sessionsStmt->fetchAll();
+        [$subjects, $sessions] = Academic::hoursScope($config, $subjects, $sessions); // semestre en cours uniquement
 
         $summary = Calculations::hoursSummary($teacher, $subjects, $sessions, $period);
         Response::json($summary);
@@ -532,13 +534,14 @@ class SessionController
     public function allHours(): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $period = "{$config['current_semester']}-{$config['academic_year']}";
         $db = Database::getConnection();
 
         $teachers = $db->query('SELECT id, contract_hours FROM teachers ORDER BY last_name ASC')->fetchAll();
-        $subjects = $db->query('SELECT id, teacher_id, planned_hours FROM subjects')->fetchAll();
-        $sessions = $db->query('SELECT id, teacher_id, start_time, end_time, status FROM sessions')->fetchAll();
+        $subjects = $db->query('SELECT id, teacher_id, planned_hours, semester FROM subjects')->fetchAll();
+        $sessions = $db->query('SELECT id, teacher_id, date, start_time, end_time, status FROM sessions')->fetchAll();
+        [$subjects, $sessions] = Academic::hoursScope($config, $subjects, $sessions); // semestre en cours uniquement
 
         $summaries = [];
         foreach ($teachers as $t) {

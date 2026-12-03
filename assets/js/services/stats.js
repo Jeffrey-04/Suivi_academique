@@ -10,6 +10,7 @@ import { BulletinService } from './academics.js';
 import { EventService } from './calendar.js';
 import { list } from './data.js';
 import { ReferenceService } from './people.js';
+import { activeStudents, hoursScope } from './roster.js';
 import { request, requestOrNull } from './api.js';
 
 const enc = encodeURIComponent;
@@ -41,7 +42,7 @@ export const StatsService = {
     /** Moyenne des notes validées de contrôle continu et d'examen, par classe. */
     async classAverages() {
         if (!config.USE_MOCK) return request('GET', '/stats/class-averages');
-        const [levels, filieres, students, grades] = await Promise.all([list('levels'), list('filieres'), list('students'), list('grades')]);
+        const [levels, filieres, students, grades] = await Promise.all([list('levels'), list('filieres'), activeStudents(), list('grades')]);
         const filiereById = byId(filieres);
         const validated = grades.filter((g) => g.status === 'validee');
         return levels.map((level) => {
@@ -119,7 +120,7 @@ export const StatsService = {
     async subjectRows() {
         if (!config.USE_MOCK) return request('GET', '/stats/subject-rows');
         const [subjects, teachers, students, grades, classes] = await Promise.all([
-            list('subjects'), list('teachers'), list('students'), list('grades'), ReferenceService.classes(),
+            list('subjects'), list('teachers'), activeStudents(), list('grades'), ReferenceService.classes(),
         ]);
         const classById = byId(classes);
         const teacherById = byId(teachers);
@@ -147,7 +148,7 @@ export const StatsService = {
             return {
                 teacher,
                 subjects: subjects.filter((s) => s.teacherId === teacher.id),
-                hours: hoursSummary({ teacher, subjects, sessions, period: period() }),
+                hours: hoursSummary({ teacher, ...hoursScope(subjects, sessions), period: period() }),
                 rate: presenceRate(own),
                 absences: own.filter((s) => s.status === 'absent').length,
             };
@@ -163,13 +164,14 @@ export const StatsService = {
         if (!config.USE_MOCK) return request('GET', '/stats/hours-overview', { query: { from, to } });
         const [teachers, subjects, sessions] = await Promise.all([list('teachers'), list('subjects'), list('sessions')]);
         const inPeriod = inRange(sessions, from, to);
+        const scope = hoursScope(subjects, sessions); // bilan du semestre en cours
         const hours = (items) => round2(items.reduce((total, s) => total + sessionHours(s), 0));
         const rows = teachers.map((teacher) => {
             const own = inPeriod.filter((s) => s.teacherId === teacher.id);
             const present = own.filter((s) => s.status === 'present');
             const done = hours(present);
             const scheduled = hours(own);
-            const semester = hoursSummary({ teacher, subjects, sessions, period: period() });
+            const semester = hoursSummary({ teacher, ...scope, period: period() });
             return {
                 teacher, done, scheduled, absentHours: round2(scheduled - done), sessions: own.length,
                 absences: own.length - present.length, rate: scheduled ? Math.round((done / scheduled) * 1000) / 10 : null,
@@ -203,7 +205,7 @@ export const StatsService = {
     async teacherOverview(teacherId) {
         if (!config.USE_MOCK) return request('GET', `/stats/teachers/${enc(teacherId)}/overview`);
         const [subjects, students, grades, levels, filieres, sessions] = await Promise.all([
-            list('subjects'), list('students'), list('grades'), list('levels'), list('filieres'), list('sessions'),
+            list('subjects'), activeStudents(), list('grades'), list('levels'), list('filieres'), list('sessions'),
         ]);
         const levelById = byId(levels);
         const filiereById = byId(filieres);
@@ -213,7 +215,7 @@ export const StatsService = {
             const entered = grades.filter((g) => g.subjectId === subject.id && g.type !== 'RATTRAPAGE');
             const validated = entered.filter((g) => g.status === 'validee');
             const count = students.filter((s) => s.levelId === subject.levelId).length;
-            const done = sessions.filter((s) => s.subjectId === subject.id && s.status === 'present').reduce((t, s) => t + sessionHours(s), 0);
+            const done = sessions.filter((s) => s.subjectId === subject.id && s.status === 'present' && s.date >= config.YEAR_START && s.date <= config.YEAR_END).reduce((t, s) => t + sessionHours(s), 0);
             return {
                 subject,
                 className: `${level.name} ${filiereById.get(level.filiereId).code}`,
@@ -245,7 +247,7 @@ export const StatsService = {
     async studentOverview(studentId, semester = config.CURRENT_SEMESTER) {
         if (!config.USE_MOCK) return requestOrNull('GET', `/stats/students/${enc(studentId)}/overview`, { query: { semester } });
         const [students, subjects, grades, levels, filieres, bulletins, units, rattrapageOpen] = await Promise.all([
-            list('students'), list('subjects'), list('grades'), list('levels'), list('filieres'), list('bulletins'), list('units'), EventService.rattrapageOpen(),
+            activeStudents(), list('subjects'), list('grades'), list('levels'), list('filieres'), list('bulletins'), list('units'), EventService.rattrapageOpen(),
         ]);
         const student = students.find((s) => s.id === studentId);
         if (!student) return null;

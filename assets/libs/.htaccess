@@ -1,0 +1,4 @@
+# Bibliothèques tierces (Bootstrap, ApexCharts, Flatpickr, ExcelJS, jsPDF) : versions figées, gardées 30 jours en cache
+<IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=2592000"
+</IfModule>

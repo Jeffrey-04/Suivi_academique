@@ -9,6 +9,7 @@ import { initPage } from '../layout.js';
 import { confirmDeleteStudent, openStudentForm } from '../components/student-form.js';
 import { BulletinService, ReferenceService, StudentService } from '../services/index.js';
 import { esc, formatNumber } from '../utils/format.js';
+import { toast } from '../utils/dialogs.js';
 import { bindSort, paginate, paginationFooter, sortRows, sortableTh } from '../utils/table.js';
 import { describeFilters, exportInfo } from '../utils/exporter.js';
 import { mountExportMenu } from '../components/export-menu.js';
@@ -21,7 +22,7 @@ const normalize = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 const ctx = await initPage({ role: 'chef', page: 'students' });
 
 if (ctx) {
-    const state = { q: '', filiere: '', level: '', sort: { key: 'name', dir: 'asc' }, page: 1, highlight: null };
+    const state = { q: '', filiere: '', level: '', status: 'active', sort: { key: 'name', dir: 'asc' }, page: 1, highlight: null };
     let rows = [];
     let classes = [];
 
@@ -33,7 +34,7 @@ if (ctx) {
     };
 
     async function load() {
-        const [students, allClasses, bulletins] = await Promise.all([StudentService.list(), ReferenceService.classes(), BulletinService.list()]);
+        const [students, allClasses, bulletins] = await Promise.all([StudentService.list({ status: state.status }), ReferenceService.classes(), BulletinService.list()]);
         classes = allClasses;
         const withBulletin = new Set(bulletins.map((b) => b.studentId));
         const byId = new Map(allClasses.map((c) => [c.id, c]));
@@ -45,7 +46,7 @@ if (ctx) {
         const filtered = rows.filter(({ student, cls }) =>
             (!state.filiere || cls.filiereId === state.filiere) &&
             (!state.level || cls.name === state.level) &&
-            (!needle || normalize(`${student.firstName} ${student.lastName} ${student.matricule} ${student.email}`).includes(needle)));
+            (!needle || normalize(`${student.firstName} ${student.lastName} ${student.matricule} ${student.email ?? ''}`).includes(needle)));
         return sortRows(filtered, getters[state.sort.key], state.sort.dir);
     };
 
@@ -77,7 +78,7 @@ if (ctx) {
             const name = `${student.firstName} ${student.lastName}`;
             return `
             <tr data-id="${esc(student.id)}"${student.id === state.highlight ? ' class="row-flash"' : ''}>
-              <td>${userCell(student, student.email)}</td>
+              <td>${userCell(student, student.email ?? 'Pas d\'e-mail')}</td>
               <td class="table-order-id">${esc(student.matricule)}</td>
               <td>${esc(cls.short)}<div class="table-user-sub">${esc(cls.filiere.name)}</div></td>
               <td><span class="badge-table ${hasBulletin ? 'success' : 'pending'}">${hasBulletin ? 'Généré' : 'À générer'}</span></td>
@@ -109,6 +110,12 @@ if (ctx) {
     });
     $('filter-filiere').addEventListener('change', (e) => { state.filiere = e.target.value; state.page = 1; render(); });
     $('filter-level').addEventListener('change', (e) => { state.level = e.target.value; state.page = 1; render(); });
+    // Étudiants actifs, ou ceux qui ont quitté le département (au passage d'année) : leur historique reste consultable
+    $('filter-status').addEventListener('change', async (e) => {
+        state.status = e.target.value;
+        state.page = 1;
+        try { await load(); render(); } catch (error) { console.error(error); toast("Impossible de charger les étudiants.", { type: 'danger' }); }
+    });
     bindSort($('table-head'), () => state.sort, (sort) => { state.sort = sort; state.page = 1; render(); });
     $('table-footer').addEventListener('click', (e) => {
         const link = e.target.closest('[data-page]');
@@ -169,7 +176,7 @@ if (ctx) {
                         { header: 'Date de naissance', type: 'date', width: 16 }, { header: 'Lieu de naissance', width: 20 },
                         { header: 'Bulletin', width: 14, align: 'center', tone: (v) => (v === 'Généré' ? 'good' : 'warn') },
                     ],
-                    rows: data.map(({ student: s, cls, hasBulletin }) => [s.matricule, s.lastName, s.firstName, cls.filiere.name, cls.name, s.email, s.phone, s.birthDate, s.birthPlace ?? '', hasBulletin ? 'Généré' : 'À générer']),
+                    rows: data.map(({ student: s, cls, hasBulletin }) => [s.matricule, s.lastName, s.firstName, cls.filiere.name, cls.name, s.email ?? '', s.phone, s.birthDate, s.birthPlace ?? '', hasBulletin ? 'Généré' : 'À générer']),
                 }],
             };
         },

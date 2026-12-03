@@ -5,6 +5,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/Ids.php';
 require_once __DIR__ . '/Passwords.php';
+require_once __DIR__ . '/Academic.php';
 
 /**
  * Création du schéma et des données : utilisé par install.php (web), par `php install.php` (ligne de commande)
@@ -18,6 +19,7 @@ class Installer
 
     /** Collections vidées puis réimportées en mode démonstration (ordre : enfants avant parents). */
     private const TABLES = [
+        'grade_reopenings', 'grades_archive', 'bulletins_archive', 'academic_years', 'app_settings',
         'notifications', 'timetable_exceptions', 'timetable_slots', 'sessions', 'bulletins', 'grades', 'subjects', 'users', 'students',
         'teachers', 'units', 'levels', 'filieres', 'events', 'login_attempts', 'id_sequences',
     ];
@@ -109,6 +111,47 @@ class Installer
             $db->exec('DROP TABLE checkins');
             $db->exec("DELETE FROM id_sequences WHERE name = 'chk'");
         }
+
+        // --- Révision « paramètres, structure, historique par année » ---
+        $config = Academic::base();
+        if (!self::hasColumn($db, 'students', 'active')) {
+            $db->exec('ALTER TABLE students ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1 AFTER photo');
+        }
+        foreach (['students', 'teachers'] as $table) { // e-mail facultatif (les fiches n'ont pas de compte)
+            if (self::isNotNull($db, $table, 'email')) {
+                $db->exec("ALTER TABLE `$table` MODIFY email VARCHAR(190) DEFAULT NULL");
+            }
+            $db->exec("UPDATE `$table` SET email = NULL WHERE email = ''");
+        }
+        if (!self::hasColumn($db, 'grades', 'academic_year')) {
+            $db->exec('ALTER TABLE grades ADD COLUMN academic_year VARCHAR(9) NOT NULL DEFAULT ' . $db->quote($config['academic_year']) . ' AFTER type');
+            $db->exec('ALTER TABLE grades ALTER COLUMN academic_year DROP DEFAULT');
+        }
+        self::seedAcademicSettings($db, $config);
+    }
+
+    private static function isNotNull(PDO $db, string $table, string $column): bool
+    {
+        $st = $db->prepare('SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+        $st->execute([$table, $column]);
+        return $st->fetchColumn() === 'NO';
+    }
+
+    /**
+     * Année universitaire et paramètres de l'établissement : repris de config.php / config.local.php la première fois
+     * (sans effet si déjà présents). Ensuite, le chef les modifie dans « Paramètres ».
+     */
+    public static function seedAcademicSettings(PDO $db, array $config, ?array $year = null): void
+    {
+        if ((int)$db->query('SELECT COUNT(*) FROM academic_years')->fetchColumn() === 0) {
+            $year ??= ['id' => $config['academic_year']] + Academic::defaultDates($config['academic_year'], $config['semester_start']);
+            $db->prepare('INSERT INTO academic_years (id, s1_start, s1_end, s2_start, s2_end, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$year['id'], $year['s1_start'], $year['s1_end'], $year['s2_start'], $year['s2_end'], Academic::today($config)]);
+        }
+        $ins = $db->prepare('INSERT IGNORE INTO app_settings (name, value) VALUES (?, ?)');
+        $ins->execute(['institution', json_encode($config['institution'], JSON_UNESCAPED_UNICODE)]);
+        $ins->execute(['department', json_encode($config['department'], JSON_UNESCAPED_UNICODE)]);
+        Academic::reset();
     }
 
     private static function truncateAll(PDO $db): void
@@ -151,13 +194,13 @@ class Installer
 
         $stmt = $db->prepare('INSERT INTO teachers (id, first_name, last_name, grade, email, phone, contract_hours, photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($rows = self::load('teachers.json') as $t) {
-            $stmt->execute([$t['id'], $t['firstName'], $t['lastName'], $t['grade'], $t['email'], $t['phone'] ?? '', (int)$t['contractHours'], $t['photo'] ?? null]);
+            $stmt->execute([$t['id'], $t['firstName'], $t['lastName'], $t['grade'], ($t['email'] ?? '') ?: null, $t['phone'] ?? '', (int)$t['contractHours'], $t['photo'] ?? null]);
         }
         $counts['teachers'] = count($rows);
 
-        $stmt = $db->prepare('INSERT INTO students (id, matricule, first_name, last_name, birth_date, birth_place, email, phone, filiere_id, level_id, photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = $db->prepare('INSERT INTO students (id, matricule, first_name, last_name, birth_date, birth_place, email, phone, filiere_id, level_id, photo, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($rows = self::load('students.json') as $s) {
-            $stmt->execute([$s['id'], $s['matricule'], $s['firstName'], $s['lastName'], $s['birthDate'], $s['birthPlace'] ?? '', $s['email'], $s['phone'] ?? '', $s['filiereId'], $s['levelId'], $s['photo'] ?? null]);
+            $stmt->execute([$s['id'], $s['matricule'], $s['firstName'], $s['lastName'], $s['birthDate'], $s['birthPlace'] ?? '', ($s['email'] ?? '') ?: null, $s['phone'] ?? '', $s['filiereId'], $s['levelId'], $s['photo'] ?? null, (int)($s['active'] ?? 1)]);
         }
         $counts['students'] = count($rows);
 
@@ -183,9 +226,9 @@ class Installer
         }
         $counts['subjects'] = count($rows);
 
-        $stmt = $db->prepare('INSERT INTO grades (id, student_id, subject_id, type, value, status, entered_by, entered_at, validated_by, validated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = $db->prepare('INSERT INTO grades (id, student_id, subject_id, type, academic_year, value, status, entered_by, entered_at, validated_by, validated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($rows = self::load('grades.json') as $g) {
-            $stmt->execute([$g['id'], $g['studentId'], $g['subjectId'], $g['type'], (float)$g['value'], $g['status'], $g['enteredBy'], $g['enteredAt'], $g['validatedBy'] ?? null, $g['validatedAt'] ?? null]);
+            $stmt->execute([$g['id'], $g['studentId'], $g['subjectId'], $g['type'], $g['academicYear'], (float)$g['value'], $g['status'], $g['enteredBy'], $g['enteredAt'], $g['validatedBy'] ?? null, $g['validatedAt'] ?? null]);
         }
         $counts['grades'] = count($rows);
 
@@ -230,8 +273,22 @@ class Installer
         }
         $counts['notifications'] = count($rows);
 
+        // Année universitaire et paramètres de l'établissement du jeu d'essai
+        $years = self::load('academicYears.json');
+        foreach ($years as $y) {
+            $db->prepare('INSERT INTO academic_years (id, s1_start, s1_end, s2_start, s2_end, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+                ->execute([$y['id'], $y['s1Start'], $y['s1End'], $y['s2Start'], $y['s2End'], $y['createdAt']]);
+        }
+        $counts['academicYears'] = count($years);
+        $settings = self::load('settings.json');
+        $ins = $db->prepare('INSERT INTO app_settings (name, value) VALUES (?, ?)');
+        foreach ($settings as $setting) {
+            $ins->execute([$setting['name'], json_encode($setting['value'], JSON_UNESCAPED_UNICODE)]);
+        }
+
         $db->exec('SET FOREIGN_KEY_CHECKS = 1');
         Ids::resync($db);
+        Academic::reset();
         self::writeInstance('demo', $demoAccounts);
         return $counts;
     }
@@ -249,6 +306,7 @@ class Installer
         $stmt = $db->prepare('INSERT INTO users (id, email, password_hash, role, first_name, last_name, photo, active, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)');
         $stmt->execute(['usr-chef', strtolower($chef['email']), Passwords::hash($chef['password']), 'chef', $chef['firstName'], $chef['lastName'], 'assets/images/avatar.png']);
         $counts['users'] = 1;
+        self::seedAcademicSettings($db, Academic::base());
         Ids::resync($db);
         self::writeInstance('production', []);
         return $counts;

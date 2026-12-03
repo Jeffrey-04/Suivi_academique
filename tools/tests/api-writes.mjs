@@ -130,5 +130,42 @@ const clashTeacher = { ...base43, teacherId: monday.teacherId };
 await cmp('subject update enseignant en conflit de créneau', 'chef', 'PUT', '/subjects/sub-043', clashTeacher, () => M.SubjectService.update('sub-043', clashTeacher));
 const frozen = { ...base43, levelId: 'lvl-gl-m1' };
 await cmp('subject update classe figée (créneaux)', 'chef', 'PUT', '/subjects/sub-043', frozen, () => M.SubjectService.update('sub-043', frozen));
+// ---- Structure : filières, classes, unités d'enseignement
+await cmp('filière invalide', 'chef', 'POST', '/filieres', { code: 'g', name: 'x' }, () => M.StructureService.createFiliere({ code: 'g', name: 'x' }));
+await cmp('filière code déjà utilisé', 'chef', 'POST', '/filieres', { code: 'gl', name: 'Génie logiciel bis' }, () => M.StructureService.createFiliere({ code: 'gl', name: 'Génie logiciel bis' }));
+await cmp('filière suppression avec classes', 'chef', 'DELETE', '/filieres/fil-gl', undefined, () => M.StructureService.removeFiliere('fil-gl'));
+await cmp('filière modification inconnue', 'chef', 'PUT', '/filieres/fil-999', { code: 'XX', name: 'Inconnue' }, () => M.StructureService.updateFiliere('fil-999', { code: 'XX', name: 'Inconnue' }));
+await cmp('classe niveau invalide', 'chef', 'POST', '/levels', { filiereId: 'fil-zz', name: 'L4' }, () => M.StructureService.createLevel({ filiereId: 'fil-zz', name: 'L4' }));
+await cmp('classe déjà existante', 'chef', 'POST', '/levels', { filiereId: 'fil-gl', name: 'l2' }, () => M.StructureService.createLevel({ filiereId: 'fil-gl', name: 'l2' }));
+await cmp('classe utilisée non modifiable', 'chef', 'PUT', '/levels/lvl-gl-l2', { filiereId: 'fil-gl', name: 'L1' }, () => M.StructureService.updateLevel('lvl-gl-l2', { filiereId: 'fil-gl', name: 'L1' }));
+await cmp('classe suppression utilisée', 'chef', 'DELETE', '/levels/lvl-gl-l2', undefined, () => M.StructureService.removeLevel('lvl-gl-l2'));
+const ueBad = { code: 'u', name: 'ab', type: 'X', levelId: 'x', semester: 'S9' };
+await cmp('UE invalide', 'chef', 'POST', '/units', ueBad, () => M.StructureService.createUnit(ueBad));
+const ue1 = (await M.ReferenceService.units())[0];
+const ueDup = { code: ue1.code.toLowerCase(), name: 'Doublon', type: 'UEF', levelId: ue1.levelId, semester: 'S1' };
+await cmp('UE code déjà utilisé', 'chef', 'POST', '/units', ueDup, () => M.StructureService.createUnit(ueDup));
+const ueMove = { code: ue1.code, name: ue1.name, type: ue1.type, levelId: ue1.levelId, semester: 'S2' };
+await cmp('UE utilisée : semestre figé', 'chef', 'PUT', `/units/${ue1.id}`, ueMove, () => M.StructureService.updateUnit(ue1.id, ueMove));
+await cmp('UE suppression avec matières', 'chef', 'DELETE', `/units/${ue1.id}`, undefined, () => M.StructureService.removeUnit(ue1.id));
+// ---- Fiches : matricule et e-mail facultatif
+const matBad = { firstName: 'Anne', lastName: 'Test', birthDate: '2005-01-01', levelId: 'lvl-gl-m1', matricule: 'a b' };
+await cmp('étudiant matricule invalide', 'chef', 'POST', '/students', matBad, () => M.StudentService.create(matBad));
+const matDup = { ...matBad, matricule: (await M.StudentService.get('stu-018')).matricule.toLowerCase() };
+await cmp('étudiant matricule déjà attribué', 'chef', 'POST', '/students', matDup, () => M.StudentService.create(matDup));
+await cmp('étudiant e-mail invalide', 'chef', 'POST', '/students', { ...matBad, matricule: '', email: 'pas-un-mail' }, () => M.StudentService.create({ ...matBad, matricule: '', email: 'pas-un-mail' }));
+// ---- Paramètres et passage d'année
+await cmp('identité incomplète', 'chef', 'PUT', '/settings/identity', { department: 'Dé' }, () => M.SettingsService.updateIdentity({ department: 'Dé' }));
+const datesBad = { s1Start: '2026-09-14', s1End: '2026-09-01', s2Start: '2027-02-01', s2End: '2027-07-31' };
+await cmp('année : dates dans le désordre', 'chef', 'PUT', '/academic-years/2026-2027', datesBad, () => M.SettingsService.updateYear('2026-2027', datesBad));
+const datesOut = { s1Start: '2030-09-14', s1End: '2027-01-31', s2Start: 'x', s2End: '2027-07-31' };
+await cmp('année : dates hors année', 'chef', 'PUT', '/academic-years/2026-2027', datesOut, () => M.SettingsService.updateYear('2026-2027', datesOut));
+await cmp('année close non modifiable', 'chef', 'PUT', '/academic-years/2025-2026', datesBad, () => M.SettingsService.updateYear('2025-2026', datesBad));
+await cmp('passage refusé avant le semestre 2', 'chef', 'POST', '/academic-years/rollover', {}, () => M.SettingsService.rollover({}));
+// ---- Réouverture d'une note
+const draft = (await M.GradeService.list({ status: 'brouillon' }))[0];
+const valid = (await M.GradeService.list({ status: 'validee' }))[0];
+await cmp('réouverture : note non validée', 'chef', 'POST', `/grades/${draft.id}/reopen`, { reason: 'Erreur de saisie' }, () => M.GradeService.reopen(draft.id, 'Erreur de saisie', A.chef));
+await cmp('réouverture : motif trop court', 'chef', 'POST', `/grades/${valid.id}/reopen`, { reason: 'x' }, () => M.GradeService.reopen(valid.id, 'x', A.chef));
+await cmp('réouverture : note inconnue', 'chef', 'POST', '/grades/grd-9999/reopen', { reason: 'Erreur de saisie' }, () => M.GradeService.reopen('grd-9999', 'Erreur de saisie', A.chef));
 console.log(`=== ÉCRITURES REFUSÉES : ${pass} conformes, ${fail} en écart ===\n${out.join('\n')}`);
 if (fail) process.exitCode = 1;

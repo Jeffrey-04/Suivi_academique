@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database.php';
+require_once __DIR__ . '/../Academic.php';
 require_once __DIR__ . '/../Response.php';
 require_once __DIR__ . '/../Auth.php';
 require_once __DIR__ . '/../Ids.php';
@@ -43,7 +44,7 @@ class TimetableController
     public function createSlot(array $params, array $body): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $val = Timetable::validate($db, $config, $body, null);
@@ -66,7 +67,7 @@ class TimetableController
     {
         Auth::requireRole('chef');
         $id = $params['id'];
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         if (!Timetable::slot($db, $id)) {
@@ -106,7 +107,7 @@ class TimetableController
     public function listOccurrences(array $params, array $body, array $query): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $today = self::today($config);
         $db = Database::getConnection();
 
@@ -141,7 +142,7 @@ class TimetableController
     private function record(array $body, string $status): void
     {
         $user = Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $found = Timetable::find($db, self::today($config), (string)($body['slotId'] ?? ''), (string)($body['date'] ?? ''));
@@ -187,7 +188,7 @@ class TimetableController
     public function cancel(array $params, array $body): void
     {
         Auth::requireRole('chef');
-        $config = require __DIR__ . '/../../config/config.php';
+        $config = Academic::config();
         $db = Database::getConnection();
 
         $found = Timetable::find($db, self::today($config), (string)($body['slotId'] ?? ''), (string)($body['date'] ?? ''));

@@ -18,6 +18,7 @@ import { list, replaceAll } from './data.js';
 import { ValidationError } from './errors.js';
 import { idSequence } from './ids.js';
 import { ReferenceService } from './people.js';
+import { hoursScope } from './roster.js';
 import { request, requestOrNull } from './api.js';
 
 const enc = encodeURIComponent;
@@ -39,7 +40,7 @@ function validateSession(input, { subjects, sessions, teachers }, { ownId = null
     const date = text(input.date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) errors.date = 'Indiquez la date de la séance.';
     else if (date > todayISO()) errors.date = 'Une séance ne peut pas être enregistrée dans le futur.';
-    else if (date < config.SEMESTER_START) errors.date = `Date antérieure au début du semestre (${formatDate(config.SEMESTER_START)}).`;
+    else if (date < config.YEAR_START) errors.date = `Date antérieure au début de l'année universitaire (${formatDate(config.YEAR_START)}).`; // une séance oubliée du S1 reste saisissable au S2
 
     const start = text(input.startTime);
     const end = text(input.endTime);
@@ -191,12 +192,14 @@ export const HoursService = {
         if (!config.USE_MOCK) return requestOrNull('GET', `/teachers/${enc(teacherId)}/hours`);
         const [teachers, subjects, sessions] = await Promise.all([list('teachers'), list('subjects'), list('sessions')]);
         const teacher = teachers.find((t) => t.id === teacherId);
-        return teacher ? hoursSummary({ teacher, subjects, sessions, period: period() }) : null;
+        const scope = hoursScope(subjects, sessions); // semestre en cours uniquement
+        return teacher ? hoursSummary({ teacher, ...scope, period: period() }) : null;
     },
 
     async summaries() {
         if (!config.USE_MOCK) return request('GET', '/hours');
         const [teachers, subjects, sessions] = await Promise.all([list('teachers'), list('subjects'), list('sessions')]);
-        return teachers.map((teacher) => hoursSummary({ teacher, subjects, sessions, period: period() }));
+        const scope = hoursScope(subjects, sessions); // semestre en cours uniquement
+        return teachers.map((teacher) => hoursSummary({ teacher, ...scope, period: period() }));
     },
 };
